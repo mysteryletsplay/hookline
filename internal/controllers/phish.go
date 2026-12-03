@@ -118,7 +118,7 @@ func (ps *PhishingServer) registerRoutes() {
 	router.HandleFunc("/{path:.*}", ps.PhishHandler)
 
 	// Setup GZIP compression
-	gzipWrapper, _ := gziphandler.NewGzipLevelHandler(gzip.BestCompression)
+	gzipWrapper, _ := gziphandler.NewGzipLevelHandler(gzip.DefaultCompression)
 	phishHandler := gzipWrapper(router)
 
 	// Respect X-Forwarded-For and X-Real-IP headers in case we're behind a

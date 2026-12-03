@@ -23,6 +23,13 @@ server {
     ssl_certificate     ${TLS_CERT_DIR}/fullchain.pem;
     ssl_certificate_key ${TLS_CERT_DIR}/privkey.pem;
 
+    # Sent on every response of this server. A location that has its own
+    # add_header (the phishing block below) does not inherit these, so it
+    # repeats them.
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "same-origin" always;
+
     # Admin REST API -> backend:3333
     location /api/ {
         proxy_pass         http://backend:3333/api/;
@@ -49,11 +56,18 @@ server {
         # without allow-same-origin gives each page an opaque origin, so its
         # scripts cannot read the dashboard's stored API key.
         add_header Content-Security-Policy "sandbox allow-forms allow-scripts allow-popups" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header X-Content-Type-Options "nosniff" always;
     }
 
     # React SPA (static files served by the frontend container)
     location / {
         proxy_pass         http://frontend:80;
         proxy_set_header   Host $host;
+        # The dashboard is never meant to be framed.
+        add_header X-Frame-Options "DENY" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "same-origin" always;
     }
 }
