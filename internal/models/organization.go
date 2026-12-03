@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/jinzhu/gorm"
 )
 
 // DefaultOrganizationSlug is the slug of the organization that pre-existing
@@ -33,8 +35,8 @@ var slugInvalidChars = regexp.MustCompile(`[^a-z0-9-]+`)
 var slugRepeatedHyphens = regexp.MustCompile(`-+`)
 
 // Organization represents a tenant within HookLine. Every User belongs to
-// exactly one Organization; a user's Campaigns, Groups, Templates, Pages,
-// and Sending Profiles are scoped transitively through their owning User.
+// exactly one Organization. Campaigns, Groups, Templates, Pages and Sending
+// Profiles are owned by the Organization itself and shared by its users.
 type Organization struct {
 	Id           int64     `json:"id"`
 	Name         string    `json:"name" sql:"not null"`
@@ -135,10 +137,11 @@ func PutOrganization(o *Organization) error {
 	return db.Save(o).Error
 }
 
-// DeleteOrganization removes an organization. To avoid silently orphaning
-// or cascading into a destructive delete of real target/campaign data, this
-// refuses to delete the default organization or any organization that still
-// has users assigned to it — callers must move or delete those users first.
+// DeleteOrganization removes an organization together with everything it
+// owns: its campaigns (and their results), recipient groups, templates,
+// landing pages and sending profiles. It refuses to delete the default
+// organization or any organization that still has users assigned to it —
+// callers must move or delete those users first.
 func DeleteOrganization(id int64) error {
 	org, err := GetOrganization(id)
 	if err != nil {
@@ -154,5 +157,58 @@ func DeleteOrganization(id int64) error {
 	if userCount > 0 {
 		return ErrOrganizationNotEmpty
 	}
+	if err := deleteOrganizationData(id); err != nil {
+		return err
+	}
 	return db.Where("id=?", id).Delete(&Organization{}).Error
+}
+
+// deleteOrganizationData deletes every object owned by the organization.
+func deleteOrganizationData(oid int64) error {
+	campaigns, err := GetCampaigns(oid)
+	if err != nil {
+		return err
+	}
+	for _, c := range campaigns {
+		if err = DeleteCampaign(c.Id); err != nil {
+			return err
+		}
+	}
+	pages, err := GetPages(oid)
+	if err != nil {
+		return err
+	}
+	for _, p := range pages {
+		if err = DeletePage(p.Id, oid); err != nil {
+			return err
+		}
+	}
+	templates, err := GetTemplates(oid)
+	if err != nil && err != gorm.ErrRecordNotFound {
+		return err
+	}
+	for _, t := range templates {
+		if err = DeleteTemplate(t.Id, oid); err != nil {
+			return err
+		}
+	}
+	groups, err := GetGroups(oid)
+	if err != nil {
+		return err
+	}
+	for i := range groups {
+		if err = DeleteGroup(&groups[i]); err != nil {
+			return err
+		}
+	}
+	profiles, err := GetSMTPs(oid)
+	if err != nil {
+		return err
+	}
+	for _, sp := range profiles {
+		if err = DeleteSMTP(sp.Id, oid); err != nil {
+			return err
+		}
+	}
+	return nil
 }

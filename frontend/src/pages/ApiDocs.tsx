@@ -24,6 +24,7 @@ const groups: { title: string; note?: string; rows: [string, string, string][] }
       ['GET', '/campaigns/{id}/complete', 'Mark the campaign as completed'],
       ['GET', '/campaigns/{id}/export.pdf · export.xlsx', 'Report download'],
       ['GET', '/reports/recipient-history?email=', 'One recipient across all campaigns'],
+      ['GET', '/reports/analytics', 'Outcomes, departments, risk and training suggestions — HookLine only'],
     ],
   },
   {
@@ -57,7 +58,8 @@ const groups: { title: string; note?: string; rows: [string, string, string][] }
       ['GET, PUT, DELETE', '/users/{id}', 'One user; every account may read and change itself'],
       ['GET, POST', '/organizations/', 'Organizations (Super Admin) — HookLine only'],
       ['GET, PUT, DELETE', '/organizations/{id}', 'One organization (Super Admin) — HookLine only'],
-      ['GET', '/organizations/me', 'The caller’s own organization — HookLine only'],
+      ['GET', '/organizations/me', 'The organization the request works in — HookLine only'],
+      ['GET', '/organizations/overview', 'Key figures of every organization (Super Admin) — HookLine only'],
       ['GET, POST', '/webhooks/', 'Webhooks (Super Admin)'],
       ['GET, PUT, DELETE', '/webhooks/{id}', 'One webhook; POST …/validate sends a test event'],
       ['GET, POST', '/imap/', 'Reporting mailbox; POST /imap/validate tests the login'],
@@ -84,6 +86,11 @@ export default function ApiDocs() {
             You get a key in exchange for a username and password. The key is the same until it is reset under{' '}
             <Link to="/settings?tab=account">Settings → Account</Link>.
           </p>
+          <p>
+            Every request works in the organization of the account. A Super Admin can work inside another organization
+            by naming it; anyone else sending a foreign id gets <Code>403</Code>:
+          </p>
+          <CodeBlock>{`X-Organization-Id: <organization id>`}</CodeBlock>
           <CodeBlock>{`POST ${base}/login
 Content-Type: application/json
 

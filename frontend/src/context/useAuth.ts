@@ -1,10 +1,17 @@
 import { createContext, useContext } from 'react'
-import type { User } from '../lib/api'
+import type { ActiveOrganization, User } from '../lib/api'
 
 export interface AuthContextValue {
   user: User | null
   isSuperAdmin: boolean
   isOrgAdmin: boolean
+  /** The organization a Super Admin has opened; null in the all-organizations view and for everyone else. */
+  activeOrg: ActiveOrganization | null
+  /** The organization the pages currently show: the opened one, else the account's own. */
+  workingOrgId: number
+  workingOrgName: string
+  openOrganization: (org: ActiveOrganization) => void
+  closeOrganization: () => void
   login: (username: string, password: string, newPassword?: string) => Promise<void>
   logout: () => void
 }

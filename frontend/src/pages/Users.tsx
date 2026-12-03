@@ -17,8 +17,10 @@ import {
 import { formatDate } from '../lib/format'
 
 export default function Users() {
-  const { user: me, isSuperAdmin } = useAuth()
-  const { data: users, error, loading, reload } = useLoad(usersApi.list, [] as User[])
+  const { user: me, isSuperAdmin, activeOrg } = useAuth()
+  const { data: allUsers, error, loading, reload } = useLoad(usersApi.list, [] as User[])
+  // Inside an opened organization only its own logins are of interest.
+  const users = activeOrg ? allUsers.filter((u) => u.organization_id === activeOrg.id) : allUsers
   // Only a Super Admin may list organizations; an Org Admin's users all
   // belong to their own one.
   const { data: orgs } = useLoad(
@@ -50,8 +52,10 @@ export default function Users() {
       <PageHeader
         title="Users"
         description={
-          isSuperAdmin
-            ? 'Every account on this instance, across all organizations.'
+          activeOrg
+            ? `The logins of ${activeOrg.name}.`
+            : isSuperAdmin
+              ? 'Every account on this instance, across all organizations.'
             : 'The accounts in your organization.'
         }
         actions={<Button onClick={() => setEditing('new')}>Add user</Button>}
@@ -159,12 +163,12 @@ function UserDialog({
   onClose: () => void
   onSaved: () => void
 }) {
-  const { user: me, isSuperAdmin } = useAuth()
+  const { user: me, isSuperAdmin, workingOrgId } = useAuth()
   const isSelf = user?.id === me?.id
   const [username, setUsername] = useState(user?.username ?? '')
   const [password, setPassword] = useState('')
   const [role, setRole] = useState(user?.role?.slug ?? 'user')
-  const [organizationId, setOrganizationId] = useState(user?.organization_id ?? me?.organization_id ?? 0)
+  const [organizationId, setOrganizationId] = useState(user?.organization_id ?? workingOrgId)
   const [mustChange, setMustChange] = useState(user ? user.password_change_required : true)
   const [locked, setLocked] = useState(user?.account_locked ?? false)
   const [error, setError] = useState<string | null>(null)

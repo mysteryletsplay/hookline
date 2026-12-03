@@ -29,9 +29,9 @@ const unspecifiedPositionLabel = "(unspecified)"
 
 // GetCampaignStatsByPosition returns the funnel stats for a campaign,
 // broken down by each recipient's Position. It verifies the campaign is
-// owned by uid before returning any data.
-func GetCampaignStatsByPosition(id int64, uid int64) ([]PositionStats, error) {
-	if _, err := GetCampaignSummary(id, uid); err != nil {
+// belongs to the organization oid before returning any data.
+func GetCampaignStatsByPosition(id int64, oid int64) ([]PositionStats, error) {
+	if _, err := GetCampaignSummary(id, oid); err != nil {
 		return nil, err
 	}
 	positions := []string{}
@@ -70,15 +70,15 @@ type RecipientHistoryEntry struct {
 }
 
 // GetRecipientHistory returns every result recorded for the given email
-// address across all of uid's campaigns, most recent first. This powers
+// address across all campaigns of the organization oid, most recent first. This powers
 // the per-recipient drill-down in the reporting UI (e.g. "has this person
 // fallen for a simulated phish before?").
-func GetRecipientHistory(email string, uid int64) ([]RecipientHistoryEntry, error) {
+func GetRecipientHistory(email string, oid int64) ([]RecipientHistoryEntry, error) {
 	entries := []RecipientHistoryEntry{}
 	err := db.Table("results").
 		Select("results.campaign_id as campaign_id, campaigns.name as campaign_name, results.status, results.reported, results.send_date, results.modified_date").
 		Joins("JOIN campaigns ON campaigns.id = results.campaign_id").
-		Where("results.user_id = ? AND results.email = ?", uid, email).
+		Where("campaigns.organization_id = ? AND results.email = ?", oid, email).
 		Order("results.send_date desc").
 		Scan(&entries).Error
 	if err != nil {

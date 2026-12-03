@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import { RequireAuth, RequireOrgAdmin, RequireSuperAdmin } from './components/ProtectedRoute'
 import Layout from './components/Layout'
+import { useAuth } from './context/useAuth'
 import Login from './pages/Login'
 
 // Each page is its own chunk, so the login screen does not have to download
@@ -18,6 +19,16 @@ const Guide = lazy(() => import('./pages/Guide'))
 const ApiDocs = lazy(() => import('./pages/ApiDocs'))
 const Users = lazy(() => import('./pages/Users'))
 const Organizations = lazy(() => import('./pages/Organizations'))
+const Overview = lazy(() => import('./pages/Overview'))
+const Training = lazy(() => import('./pages/Training'))
+
+// A Super Admin starts on the overview of all organizations and reaches a
+// dashboard by opening one of them; everyone else has just their own.
+function Home() {
+  const { isSuperAdmin, activeOrg } = useAuth()
+  if (isSuperAdmin && !activeOrg) return <Navigate to="/overview" replace />
+  return <Dashboard />
+}
 
 export default function App() {
   return (
@@ -33,7 +44,16 @@ export default function App() {
               </RequireAuth>
             }
           >
-            <Route index element={<Dashboard />} />
+            <Route index element={<Home />} />
+            <Route path="training" element={<Training />} />
+            <Route
+              path="overview"
+              element={
+                <RequireSuperAdmin>
+                  <Overview />
+                </RequireSuperAdmin>
+              }
+            />
             <Route path="campaigns" element={<Campaigns />} />
             <Route path="campaigns/:id" element={<CampaignDetail />} />
             <Route path="recipients" element={<Recipients />} />

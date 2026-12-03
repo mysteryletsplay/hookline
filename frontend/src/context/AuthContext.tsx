@@ -1,5 +1,13 @@
 import { useCallback, useState, type ReactNode } from 'react'
-import { type User, getStoredApiKey, login as apiLogin, logout as apiLogout } from '../lib/api'
+import {
+  type ActiveOrganization,
+  type User,
+  getActiveOrganization,
+  getStoredApiKey,
+  login as apiLogin,
+  logout as apiLogout,
+  setActiveOrganization,
+} from '../lib/api'
 import { AuthContext } from './useAuth'
 
 const CACHED_USER_KEY = 'hookline_user'
@@ -21,10 +29,15 @@ function readCachedUser(): User | null {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(readCachedUser)
+  const [activeOrg, setActiveOrg] = useState<ActiveOrganization | null>(() =>
+    readCachedUser() ? getActiveOrganization() : null,
+  )
 
   const login = useCallback(async (username: string, password: string, newPassword?: string) => {
     const u = await apiLogin(username, password, newPassword)
     sessionStorage.setItem(CACHED_USER_KEY, JSON.stringify(u))
+    setActiveOrganization(null)
+    setActiveOrg(null)
     setUser(u)
   }, [])
 
@@ -32,12 +45,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     apiLogout()
     sessionStorage.removeItem(CACHED_USER_KEY)
     setUser(null)
+    setActiveOrg(null)
+  }, [])
+
+  const openOrganization = useCallback((org: ActiveOrganization) => {
+    setActiveOrganization(org)
+    setActiveOrg({ id: org.id, name: org.name })
+  }, [])
+
+  const closeOrganization = useCallback(() => {
+    setActiveOrganization(null)
+    setActiveOrg(null)
   }, [])
 
   const isSuperAdmin = user?.role?.slug === 'super_admin'
   const isOrgAdmin = user?.role?.slug === 'admin' || isSuperAdmin
 
   return (
-    <AuthContext.Provider value={{ user, isSuperAdmin, isOrgAdmin, login, logout }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider
+      value={{
+        user,
+        isSuperAdmin,
+        isOrgAdmin,
+        activeOrg,
+        workingOrgId: activeOrg?.id ?? user?.organization_id ?? 0,
+        workingOrgName: activeOrg?.name ?? user?.organization?.name ?? 'Your organization',
+        openOrganization,
+        closeOrganization,
+        login,
+        logout,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
   )
 }

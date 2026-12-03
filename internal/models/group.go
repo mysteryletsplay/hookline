@@ -14,11 +14,12 @@ import (
 // Group contains the fields needed for a user -> group mapping
 // Groups contain 1..* Targets
 type Group struct {
-	Id           int64     `json:"id"`
-	UserId       int64     `json:"-"`
-	Name         string    `json:"name"`
-	ModifiedDate time.Time `json:"modified_date"`
-	Targets      []Target  `json:"targets" sql:"-"`
+	Id             int64     `json:"id"`
+	UserId         int64     `json:"-"`
+	OrganizationId int64     `json:"-" gorm:"column:organization_id"`
+	Name           string    `json:"name"`
+	ModifiedDate   time.Time `json:"modified_date"`
+	Targets        []Target  `json:"targets" sql:"-"`
 }
 
 // GroupSummaries is a struct representing the overview of Groups.
@@ -106,9 +107,9 @@ func (g *Group) Validate() error {
 }
 
 // GetGroups returns the groups owned by the given user.
-func GetGroups(uid int64) ([]Group, error) {
+func GetGroups(oid int64) ([]Group, error) {
 	gs := []Group{}
-	err := db.Where("user_id=?", uid).Find(&gs).Error
+	err := db.Where("organization_id=?", oid).Find(&gs).Error
 	if err != nil {
 		log.Error(err)
 		return gs, err
@@ -124,9 +125,9 @@ func GetGroups(uid int64) ([]Group, error) {
 
 // GetGroupSummaries returns the summaries for the groups
 // created by the given uid.
-func GetGroupSummaries(uid int64) (GroupSummaries, error) {
+func GetGroupSummaries(oid int64) (GroupSummaries, error) {
 	gs := GroupSummaries{}
-	query := db.Table("groups").Where("user_id=?", uid)
+	query := db.Table("groups").Where("organization_id=?", oid)
 	err := query.Select("id, name, modified_date").Scan(&gs.Groups).Error
 	if err != nil {
 		log.Error(err)
@@ -144,9 +145,9 @@ func GetGroupSummaries(uid int64) (GroupSummaries, error) {
 }
 
 // GetGroup returns the group, if it exists, specified by the given id and user_id.
-func GetGroup(id int64, uid int64) (Group, error) {
+func GetGroup(id int64, oid int64) (Group, error) {
 	g := Group{}
-	err := db.Where("user_id=? and id=?", uid, id).Find(&g).Error
+	err := db.Where("organization_id=? and id=?", oid, id).Find(&g).Error
 	if err != nil {
 		log.Error(err)
 		return g, err
@@ -159,9 +160,9 @@ func GetGroup(id int64, uid int64) (Group, error) {
 }
 
 // GetGroupSummary returns the summary for the requested group
-func GetGroupSummary(id int64, uid int64) (GroupSummary, error) {
+func GetGroupSummary(id int64, oid int64) (GroupSummary, error) {
 	g := GroupSummary{}
-	query := db.Table("groups").Where("user_id=? and id=?", uid, id)
+	query := db.Table("groups").Where("organization_id=? and id=?", oid, id)
 	err := query.Select("id, name, modified_date").Scan(&g).Error
 	if err != nil {
 		log.Error(err)
@@ -176,9 +177,9 @@ func GetGroupSummary(id int64, uid int64) (GroupSummary, error) {
 }
 
 // GetGroupByName returns the group, if it exists, specified by the given name and user_id.
-func GetGroupByName(n string, uid int64) (Group, error) {
+func GetGroupByName(n string, oid int64) (Group, error) {
 	g := Group{}
-	err := db.Where("user_id=? and name=?", uid, n).Find(&g).Error
+	err := db.Where("organization_id=? and name=?", oid, n).Find(&g).Error
 	if err != nil {
 		log.Error(err)
 		return g, err
@@ -193,6 +194,9 @@ func GetGroupByName(n string, uid int64) (Group, error) {
 // PostGroup creates a new group in the database.
 func PostGroup(g *Group) error {
 	if err := g.Validate(); err != nil {
+		return err
+	}
+	if err := resolveOrganization(&g.OrganizationId, g.UserId); err != nil {
 		return err
 	}
 	// Insert the group into the DB
@@ -223,6 +227,9 @@ func PostGroup(g *Group) error {
 // PutGroup updates the given group if found in the database.
 func PutGroup(g *Group) error {
 	if err := g.Validate(); err != nil {
+		return err
+	}
+	if err := resolveOrganization(&g.OrganizationId, g.UserId); err != nil {
 		return err
 	}
 	// Fetch group's existing targets from database.

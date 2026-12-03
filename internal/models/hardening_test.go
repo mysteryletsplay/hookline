@@ -46,7 +46,7 @@ func (s *ModelsSuite) TestCampaignKeepsSMTPCredentialsEncrypted(ch *check.C) {
 	// The caller's struct and every loader still see plaintext, including
 	// the lightweight context the mail worker builds its SMTP dialer from.
 	ch.Assert(c.SMTP.Password, check.Equals, "smtp-secret")
-	mailCtx, err := GetCampaignMailContext(c.Id, 1)
+	mailCtx, err := GetCampaignMailContext(c.Id)
 	ch.Assert(err, check.Equals, nil)
 	ch.Assert(mailCtx.SMTP.Username, check.Equals, "smtp-user")
 	ch.Assert(mailCtx.SMTP.Password, check.Equals, "smtp-secret")
@@ -171,11 +171,11 @@ func (s *ModelsSuite) TestPostOrganizationIgnoresID(ch *check.C) {
 	ch.Assert(still.Name, check.Equals, def.Name)
 }
 
-func (s *ModelsSuite) TestGetCampaignOwner(ch *check.C) {
+func (s *ModelsSuite) TestGetCampaignByID(ch *check.C) {
 	campaign := s.createCampaign(ch)
-	owner, err := GetCampaignOwner(campaign.Id)
+	got, err := GetCampaignByID(campaign.Id)
 	ch.Assert(err, check.Equals, nil)
-	ch.Assert(owner.Id, check.Equals, int64(1))
-	_, err = GetCampaignOwner(campaign.Id + 1000)
+	ch.Assert(got.OrganizationId, check.Equals, campaign.OrganizationId)
+	_, err = GetCampaignByID(campaign.Id + 1000)
 	ch.Assert(err, check.Equals, gorm.ErrRecordNotFound)
 }

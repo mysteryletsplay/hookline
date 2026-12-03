@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gorilla/csrf"
@@ -79,7 +80,7 @@ func RequireAPIKey(handler http.Handler) http.Handler {
 		if r.Method == "OPTIONS" {
 			w.Header().Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS, PUT, DELETE")
 			w.Header().Set("Access-Control-Max-Age", "1000")
-			w.Header().Set("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept")
+			w.Header().Set("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, "+OrganizationHeader)
 			return
 		}
 		r.ParseForm()
@@ -108,8 +109,14 @@ func RequireAPIKey(handler http.Handler) http.Handler {
 			JSONError(w, http.StatusUnauthorized, "Account locked")
 			return
 		}
+		orgID, status, msg := activeOrganization(r, u)
+		if status != 0 {
+			JSONError(w, status, msg)
+			return
+		}
 		r = ctx.Set(r, "user", u)
 		r = ctx.Set(r, "user_id", u.Id)
+		r = ctx.Set(r, "organization_id", orgID)
 		r = ctx.Set(r, "api_key", ak)
 		handler.ServeHTTP(w, r)
 	})
@@ -117,6 +124,41 @@ func RequireAPIKey(handler http.Handler) http.Handler {
 
 // RequireLogin checks to see if the user is currently logged in.
 // If not, the function returns a 302 redirect to the login page.
+// OrganizationHeader lets a Super Admin choose which organization a request
+// works in. Everyone else always works in their own organization.
+const OrganizationHeader = "X-Organization-Id"
+
+// activeOrganization returns the organization the request works in: the
+// caller's own, unless a Super Admin names another one in
+// OrganizationHeader. Naming a foreign organization without the
+// manage_organizations permission is refused rather than ignored, so a
+// client never believes it is working somewhere it is not. A non-zero
+// status is the HTTP error to answer with.
+func activeOrganization(r *http.Request, u models.User) (int64, int, string) {
+	raw := strings.TrimSpace(r.Header.Get(OrganizationHeader))
+	if raw == "" {
+		return u.OrganizationId, 0, ""
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, http.StatusBadRequest, "Invalid " + OrganizationHeader + " header"
+	}
+	if id == u.OrganizationId {
+		return id, 0, ""
+	}
+	isSuperAdmin, err := u.IsSuperAdmin()
+	if err != nil {
+		return 0, http.StatusInternalServerError, err.Error()
+	}
+	if !isSuperAdmin {
+		return 0, http.StatusForbidden, "You may only work in your own organization"
+	}
+	if _, err := models.GetOrganization(id); err != nil {
+		return 0, http.StatusNotFound, "Organization not found"
+	}
+	return id, 0, ""
+}
+
 func RequireLogin(handler http.Handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if u := ctx.Get(r, "user"); u != nil {

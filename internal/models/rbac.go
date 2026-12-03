@@ -6,7 +6,8 @@ Design:
 HookLine implements Role-Based-Access-Control (RBAC) to control access to
 certain resources, layered on top of a multi-tenant hierarchy:
 
-	Organization  →  User(s)  →  Campaign(s) / Group(s) / Template(s) / Page(s) / Sending Profile(s)
+	Organization  →  User(s)
+	Organization  →  Campaign(s) / Group(s) / Template(s) / Page(s) / Sending Profile(s)
 
 Every user belongs to exactly one Organization. Three roles exist:
 
@@ -34,12 +35,12 @@ existing `HasPermission(PermissionModifySystem)` checks throughout the
 codebase transparently also authorize super admins — no call site changes
 are required for that part of the hierarchy.
 
-Organization-scoped data visibility (e.g. "list every campaign belonging to
-any user in my organization") is NOT derived from HasPermission alone: see
-GetUsersByOrganization / GetCampaignsByOrganization and their call sites in
-controllers/api, which additionally branch on PermissionManageOrganizations
-vs PermissionModifySystem to decide whether a request is scoped to "all
-organizations", "my organization", or "just me".
+Campaigns, groups, templates, pages and sending profiles are owned by the
+Organization (see tenant.go): every member works on the same objects. The
+API resolves the organization a request works in once, in
+middleware.RequireAPIKey — the caller's own, or for a Super Admin the one
+named in the X-Organization-Id header — and every handler scopes its
+queries to it.
 */
 
 const (

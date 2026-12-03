@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { campaignsApi, type CampaignSummary } from '../lib/api'
+import { analyticsApi, campaignsApi, type CampaignSummary, type OrganizationAnalytics } from '../lib/api'
+import { ChartCard, Donut, RateBar, RiskTag } from '../components/charts'
+import { ACTION_LABEL, RISK_COLOR, day, due, outcomeSlices, personName, reportedSlices, riskSlices } from '../lib/analytics'
 import { useAuth } from '../context/useAuth'
 import { Button, PageHeader } from '../components/ui'
 
@@ -15,7 +17,8 @@ function StatCard({ label, value }: { label: string; value: string | number }) {
 }
 
 export default function Dashboard() {
-  const { user } = useAuth()
+  const { user, workingOrgName } = useAuth()
+  const [analytics, setAnalytics] = useState<OrganizationAnalytics | null>(null)
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([])
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -26,6 +29,11 @@ export default function Dashboard() {
       .then((res) => setCampaigns(res.campaigns))
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false))
+    // The charts are an addition to the page: without them it still works.
+    analyticsApi
+      .get()
+      .then(setAnalytics)
+      .catch(() => setAnalytics(null))
   }, [])
 
   const inProgress = campaigns.filter((c) => c.status === 'In progress').length
@@ -53,7 +61,7 @@ export default function Dashboard() {
     <div className="space-y-8">
       <PageHeader
         title="Dashboard"
-        description={`${user?.organization?.name ?? 'Your organization'} · signed in as ${user?.username}`}
+        description={`${workingOrgName} · signed in as ${user?.username}`}
         actions={
           <Link to="/campaigns?new=1">
             <Button>New campaign</Button>
@@ -72,6 +80,75 @@ export default function Dashboard() {
         <StatCard label="In progress" value={loading ? '…' : inProgress} />
         <StatCard label="Completed" value={loading ? '…' : completed} />
       </div>
+
+      {analytics && analytics.outcomes.delivered > 0 && (
+        <>
+          <div className="grid gap-4 lg:grid-cols-3">
+            <ChartCard title="What recipients did" hint="Delivered emails by the furthest step taken.">
+              <Donut slices={outcomeSlices(analytics.outcomes)} totalLabel="emails" />
+            </ChartCard>
+            <ChartCard title="Reported" hint="Emails the recipient reported as suspicious.">
+              <Donut slices={reportedSlices(analytics.outcomes)} totalLabel="emails" />
+            </ChartCard>
+            <ChartCard title="People by risk" hint="From every campaign so far.">
+              <Donut slices={riskSlices(analytics.risk)} totalLabel="people" />
+            </ChartCard>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <ChartCard
+              title="Most susceptible departments"
+              hint="Share of delivered emails where the recipient clicked or submitted data."
+            >
+              <ul className="space-y-2.5">
+                {analytics.positions
+                  .filter((p) => p.outcomes.delivered > 0)
+                  .slice(0, 5)
+                  .map((p) => (
+                    <li key={p.position} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] items-center gap-3">
+                      <span className="truncate text-sm text-slate-300" title={p.position}>
+                        {p.position} <span className="text-slate-500">· {p.people}</span>
+                      </span>
+                      <RateBar value={p.failure_rate} color={RISK_COLOR[p.risk]} />
+                    </li>
+                  ))}
+              </ul>
+            </ChartCard>
+            <ChartCard
+              title="Who to train next"
+              hint={
+                analytics.next_retest
+                  ? `Next simulation suggested from ${day(analytics.next_retest)}.`
+                  : undefined
+              }
+            >
+              {analytics.recipients.filter((r) => r.risk !== 'low').length === 0 ? (
+                <p className="text-sm text-slate-500">Nobody clicked so far. Keep everyone in the routine rotation.</p>
+              ) : (
+                <ul className="divide-y divide-slate-800">
+                  {analytics.recipients
+                    .filter((r) => r.risk !== 'low')
+                    .slice(0, 5)
+                    .map((r) => (
+                      <li key={r.email} className="flex items-center gap-3 py-2 first:pt-0">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm text-slate-100">{personName(r)}</span>
+                          <span className="block truncate text-xs text-slate-500">
+                            {ACTION_LABEL[r.action]} by {due(r.train_by).text}
+                          </span>
+                        </span>
+                        <RiskTag level={r.risk} />
+                      </li>
+                    ))}
+                </ul>
+              )}
+              <Link to="/training" className="mt-3 inline-block text-sm text-indigo-400 hover:underline">
+                Open the training plan
+              </Link>
+            </ChartCard>
+          </div>
+        </>
+      )}
 
       {!loading && campaigns.length > 0 && (
         <div className="rounded-lg border border-slate-800 bg-slate-900 p-5">

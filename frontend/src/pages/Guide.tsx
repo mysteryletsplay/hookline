@@ -5,6 +5,7 @@ import { Code, DocLayout, DocSection, ExternalDoc } from '../components/docs'
 const toc = [
   { id: 'first-campaign', label: 'Your first campaign' },
   { id: 'results', label: 'Reading the results' },
+  { id: 'training', label: 'Risk and training plan' },
   { id: 'roles', label: 'Roles and organizations' },
   { id: 'differences', label: 'HookLine vs. GoPhish' },
   { id: 'whats-new', label: "What's new" },
@@ -17,6 +18,10 @@ const updates: { version: string; items: string[] }[] = [
   {
     version: 'December 2026',
     items: [
+      'Organizations now own their data: recipients, emails, landing pages, sending profiles and campaigns are shared inside a company and separated between companies.',
+      'Root view for the Super Admin: overview of all organizations, and a switcher to work inside any one of them.',
+      'Pie charts on the dashboard and on each campaign: what recipients did, how many reported.',
+      'Training plan: most susceptible departments, risk per person, suggested training and re-test dates, CSV export.',
       'Emails and landing pages are separate sections, each with built-in templates and those created by you.',
       'Emails and landing pages can be written, customized from a template and edited in the dashboard, with a live preview.',
       'Campaigns can be created, scheduled and deleted in the dashboard.',
@@ -90,22 +95,56 @@ export default function Guide() {
           </p>
         </DocSection>
 
-        <DocSection id="roles" title="Roles and organizations">
+        <DocSection id="training" title="Risk and training plan">
           <p>
-            Every user belongs to one organization. Groups, templates, landing pages and sending profiles belong to the
-            user who created them.
+            The dashboard and the <Link to="/training">Training plan</Link> sum up every campaign of the organization:
+            what recipients did (pie charts), which departments are most susceptible, and a suggestion per person.
+            Departments come from the <em>Position</em> column of your recipients, so fill it in when importing.
           </p>
           <ul className="list-disc space-y-1.5 pl-5">
             <li>
-              <strong>User</strong> — runs campaigns and sees only their own.
+              <strong>High risk</strong> — submitted data, or clicked in two or more campaigns: train within 14 days,
+              test again 30 days after the last failure.
             </li>
             <li>
-              <strong>Org Admin</strong> — also manages the users of their organization and sees every campaign in it.
+              <strong>Medium risk</strong> — clicked once: short refresher within 30 days, test again after 90.
             </li>
             <li>
-              <strong>Super Admin</strong> — manages all organizations and their users, and the instance-wide webhooks.
+              <strong>Low risk</strong> — never clicked: next routine test 180 days after the last one.
             </li>
           </ul>
+          <p>
+            These are rules of thumb, not a verdict on a person. An email that was deleted unread cannot be told apart
+            from one that was ignored; both count as <em>No reaction</em>. The plan can be exported as CSV.
+          </p>
+        </DocSection>
+
+        <DocSection id="roles" title="Roles and organizations">
+          <p>
+            An organization is one company. Its recipients, emails, landing pages, sending profiles and campaigns belong
+            to the organization and are shared by everyone who signs in for it. Nothing is visible from one organization
+            to another.
+          </p>
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li>
+              <strong>User</strong> — works with everything in their organization.
+            </li>
+            <li>
+              <strong>Org Admin</strong> — also manages the logins of their organization.
+            </li>
+            <li>
+              <strong>Super Admin</strong> — the root account. Sees <Link to="/overview">all organizations</Link> side by
+              side, creates and deletes them, and can open any of them.
+            </li>
+          </ul>
+          <p>
+            <strong>Working as root.</strong> Create one organization per customer under{' '}
+            <Link to="/organizations">Organizations</Link>. Open it — from the overview, the organizations list or the{' '}
+            <em>Working in</em> switcher at the top of the sidebar — and everything you see and create (recipients,
+            emails, landing pages, campaigns, reports) is that customer&rsquo;s only. Choose <em>All organizations</em> in
+            the switcher to return to the overview. A customer does not need a login of their own; add one under{' '}
+            <Link to="/users">Users</Link> only if they should see their own results.
+          </p>
           <p>
             A new account gets a temporary password and has to choose its own at the first sign-in. To use another
             account, open the menu at the bottom of the sidebar and choose <em>Switch account</em>.
