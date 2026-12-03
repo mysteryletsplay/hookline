@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/useAuth'
 import { ApiError } from '../lib/api'
+import Logo from '../components/Logo'
 
 const inputClass =
   'w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-slate-100 outline-none focus:border-indigo-500'
@@ -48,9 +49,9 @@ export default function Login() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-xl">
+      <div className="w-full max-w-sm rounded-lg border border-slate-800 bg-slate-900 p-8 shadow-xl">
         <div className="mb-6 flex items-center gap-2">
-          <span className="text-2xl">🎣</span>
+          <Logo size={26} />
           <h1 className="text-xl font-semibold text-slate-50">HookLine</h1>
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">

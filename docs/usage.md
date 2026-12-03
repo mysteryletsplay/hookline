@@ -40,19 +40,20 @@ its owning user, not tagged with an organization id of its own.
 
 ## Running a campaign
 
-There is no dedicated campaign-creation wizard in the React dashboard yet —
-campaigns, groups, templates, pages, and sending profiles are created
-through the API (`POST /api/groups/`, `/api/templates/`, `/api/pages/`,
-`/api/smtp/`, `/api/campaigns/`). The steps are the same ones GoPhish has
-always used:
+Everything a campaign needs is set up in the dashboard (the same steps are
+available through the API, see **API Documentation** in the sidebar):
 
-1. **Targets** — create a group with a target list (`first_name`, `last_name`,
-   `email`, `position`)
-2. **Template** — import one from the attack template library (below) or
-   author your own
-3. **Sending profile** — configure the SMTP sender
-4. **Campaign** — tie a template, page, group, and sending profile together,
-   with an immediate or scheduled launch date
+1. **Sending profile** — *Settings → Sending profiles*: the SMTP server and
+   sender address. *Send test* checks that mail really leaves the server.
+2. **Recipients** — *Recipients*: a group with a target list (`first_name`,
+   `last_name`, `email`, `position`), typed in, pasted, or imported from CSV.
+3. **Template** — *Templates*: import a scenario from the library (below).
+   Editing a template or landing page is done through the API for now.
+4. **Campaign** — *Campaigns → New campaign*: ties a template, page, groups
+   and sending profile together, with an immediate or scheduled launch.
+
+The dashboard's **User Guide** page covers the same steps for operators, and
+lists what changed in each update.
 
 With the Docker deployment, set the campaign's **URL** to
 `https://<DOMAIN>/landing`. nginx only forwards `/landing`, `/track` and

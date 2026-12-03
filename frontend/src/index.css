@@ -1,1 +1,45 @@
 @import "tailwindcss";
+
+/*
+ * HookLine look: graphite neutrals and one warm accent. The app's markup
+ * uses Tailwind's `slate-*` (surfaces, text, borders) and `indigo-*`
+ * (accent) utility names throughout, so the palette is swapped here once
+ * instead of in every component.
+ */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+
+  --color-slate-50: #f7f7f8;
+  --color-slate-100: #eeeff0;
+  --color-slate-200: #dfe1e4;
+  --color-slate-300: #c2c5ca;
+  --color-slate-400: #979ca4;
+  --color-slate-500: #6c7179;
+  --color-slate-600: #4b4f55;
+  --color-slate-700: #34373b;
+  --color-slate-800: #232528;
+  --color-slate-900: #141517;
+  --color-slate-950: #0b0c0d;
+
+  --color-indigo-300: #ffb48a;
+  --color-indigo-400: #ff8f52;
+  --color-indigo-500: #ee6a22;
+  --color-indigo-600: #d4540f;
+  --color-indigo-700: #a8420c;
+}
+
+html {
+  color-scheme: dark;
+  background: var(--color-slate-950);
+}
+
+body {
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-indigo-400);
+  outline-offset: 2px;
+}

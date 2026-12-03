@@ -11,6 +11,10 @@ const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Campaigns = lazy(() => import('./pages/Campaigns'))
 const CampaignDetail = lazy(() => import('./pages/CampaignDetail'))
 const Library = lazy(() => import('./pages/Library'))
+const Recipients = lazy(() => import('./pages/Recipients'))
+const Settings = lazy(() => import('./pages/Settings'))
+const Guide = lazy(() => import('./pages/Guide'))
+const ApiDocs = lazy(() => import('./pages/ApiDocs'))
 const Users = lazy(() => import('./pages/Users'))
 const Organizations = lazy(() => import('./pages/Organizations'))
 
@@ -31,7 +35,11 @@ export default function App() {
             <Route index element={<Dashboard />} />
             <Route path="campaigns" element={<Campaigns />} />
             <Route path="campaigns/:id" element={<CampaignDetail />} />
+            <Route path="recipients" element={<Recipients />} />
             <Route path="library" element={<Library />} />
+            <Route path="settings" element={<Settings />} />
+            <Route path="docs/guide" element={<Guide />} />
+            <Route path="docs/api" element={<ApiDocs />} />
             <Route
               path="users"
               element={

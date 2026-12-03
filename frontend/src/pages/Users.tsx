@@ -1,66 +1,281 @@
-import { useEffect, useState } from 'react'
-import { usersApi, type User } from '../lib/api'
+import { useState, type FormEvent } from 'react'
+import { organizationsApi, usersApi, ROLES, type Organization, type User } from '../lib/api'
+import { useAuth } from '../context/useAuth'
+import { errorMessage, useLoad } from '../lib/useLoad'
+import {
+  Alert,
+  Badge,
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  Dialog,
+  Field,
+  PageHeader,
+  Table,
+  inputClass,
+} from '../components/ui'
+import { formatDate } from '../lib/format'
 
 export default function Users() {
-  const [users, setUsers] = useState<User[]>([])
-  const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
+  const { user: me, isSuperAdmin } = useAuth()
+  const { data: users, error, loading, reload } = useLoad(usersApi.list, [] as User[])
+  // Only a Super Admin may list organizations; an Org Admin's users all
+  // belong to their own one.
+  const { data: orgs } = useLoad(
+    () => (isSuperAdmin ? organizationsApi.list() : Promise.resolve([] as Organization[])),
+    [] as Organization[],
+  )
+  const [editing, setEditing] = useState<User | 'new' | null>(null)
+  const [deleting, setDeleting] = useState<User | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
 
-  useEffect(() => {
-    usersApi
-      .list()
-      .then(setUsers)
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false))
-  }, [])
+  async function handleDelete() {
+    if (!deleting) return
+    setBusy(true)
+    setDeleteError(null)
+    try {
+      await usersApi.remove(deleting.id)
+      setDeleting(null)
+      reload()
+    } catch (err) {
+      setDeleteError(errorMessage(err, 'Could not delete the user'))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-50">Users</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Org Admins see users in their own organization; Super Admins see every user.
-        </p>
-      </div>
-      {error && (
-        <div className="rounded-lg border border-red-900 bg-red-950/50 px-4 py-3 text-sm text-red-300">{error}</div>
-      )}
-      <div className="overflow-hidden rounded-xl border border-slate-800">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-slate-900 text-slate-400">
+      <PageHeader
+        title="Users"
+        description={
+          isSuperAdmin
+            ? 'Every account on this instance, across all organizations.'
+            : 'The accounts in your organization.'
+        }
+        actions={<Button onClick={() => setEditing('new')}>Add user</Button>}
+      />
+      {error && <Alert>{error}</Alert>}
+
+      <Table>
+        <thead>
+          <tr>
+            <th>Username</th>
+            <th>Role</th>
+            <th>Organization</th>
+            <th>Last sign-in</th>
+            <th>Status</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {loading && (
             <tr>
-              <th className="px-4 py-3 font-medium">Username</th>
-              <th className="px-4 py-3 font-medium">Role</th>
-              <th className="px-4 py-3 font-medium">Organization</th>
-              <th className="px-4 py-3 font-medium">Locked</th>
+              <td colSpan={6} className="text-slate-500">
+                Loading…
+              </td>
             </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800 bg-slate-950">
-            {loading && (
-              <tr>
-                <td className="px-4 py-4 text-slate-500" colSpan={4}>
-                  Loading…
-                </td>
-              </tr>
-            )}
-            {!loading && users.length === 0 && (
-              <tr>
-                <td className="px-4 py-4 text-slate-500" colSpan={4}>
-                  No users found.
-                </td>
-              </tr>
-            )}
-            {users.map((u) => (
-              <tr key={u.id}>
-                <td className="px-4 py-3 text-slate-200">{u.username}</td>
-                <td className="px-4 py-3 text-slate-400">{u.role?.name}</td>
-                <td className="px-4 py-3 text-slate-400">{u.organization?.name ?? '—'}</td>
-                <td className="px-4 py-3 text-slate-400">{u.account_locked ? 'Yes' : 'No'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )}
+          {users.map((u) => (
+            <tr key={u.id}>
+              <td className="font-medium text-slate-100">
+                {u.username}
+                {u.id === me?.id && <span className="ml-2 text-xs font-normal text-slate-500">you</span>}
+              </td>
+              <td className="text-slate-300">{u.role?.name}</td>
+              <td className="text-slate-400">{u.organization?.name ?? '—'}</td>
+              <td className="text-slate-400">{formatDate(u.last_login)}</td>
+              <td>
+                {u.account_locked ? (
+                  <Badge tone="bad">Locked</Badge>
+                ) : u.password_change_required ? (
+                  <Badge tone="accent">Must set password</Badge>
+                ) : (
+                  <Badge tone="good">Active</Badge>
+                )}
+              </td>
+              <td className="text-right whitespace-nowrap">
+                <Button variant="ghost" size="sm" onClick={() => setEditing(u)}>
+                  Edit
+                </Button>
+                {u.id !== me?.id && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setDeleteError(null)
+                      setDeleting(u)
+                    }}
+                  >
+                    Delete
+                  </Button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+
+      {editing && (
+        <UserDialog
+          user={editing === 'new' ? null : editing}
+          orgs={orgs}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null)
+            reload()
+          }}
+        />
+      )}
+      {deleting && (
+        <ConfirmDialog
+          title="Delete user"
+          text={
+            <>
+              Delete <strong className="text-slate-100">{deleting.username}</strong>? Their campaigns, templates and
+              groups are deleted with the account.
+            </>
+          }
+          confirmLabel="Delete user"
+          busy={busy}
+          error={deleteError}
+          onConfirm={handleDelete}
+          onClose={() => setDeleting(null)}
+        />
+      )}
     </div>
+  )
+}
+
+function UserDialog({
+  user,
+  orgs,
+  onClose,
+  onSaved,
+}: {
+  user: User | null
+  orgs: Organization[]
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const { user: me, isSuperAdmin } = useAuth()
+  const isSelf = user?.id === me?.id
+  const [username, setUsername] = useState(user?.username ?? '')
+  const [password, setPassword] = useState('')
+  const [role, setRole] = useState(user?.role?.slug ?? 'user')
+  const [organizationId, setOrganizationId] = useState(user?.organization_id ?? me?.organization_id ?? 0)
+  const [mustChange, setMustChange] = useState(user ? user.password_change_required : true)
+  const [locked, setLocked] = useState(user?.account_locked ?? false)
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  // Only a Super Admin may hand out the Super Admin role.
+  const roles = ROLES.filter((r) => r.slug !== 'super_admin' || isSuperAdmin)
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (!username.trim()) {
+      setError('Enter a username.')
+      return
+    }
+    if (!user && password.length < 8) {
+      setError('The password needs at least 8 characters.')
+      return
+    }
+    setSaving(true)
+    setError(null)
+    const input = {
+      username: username.trim(),
+      password: password || undefined,
+      role,
+      organization_id: isSuperAdmin ? organizationId : undefined,
+      password_change_required: mustChange,
+      account_locked: locked,
+    }
+    try {
+      if (user) {
+        await usersApi.update(user.id, input)
+      } else {
+        await usersApi.create(input)
+      }
+      onSaved()
+    } catch (err) {
+      setError(errorMessage(err, 'Could not save the user'))
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog title={user ? `Edit ${user.username}` : 'Add user'} onClose={onClose}>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Username">
+            <input
+              className={inputClass}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              autoComplete="off"
+              autoFocus
+            />
+          </Field>
+          <Field
+            label={user ? 'New password' : 'Temporary password'}
+            hint={user ? 'Leave empty to keep the current one.' : 'At least 8 characters.'}
+          >
+            <input
+              type="password"
+              className={inputClass}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
+            />
+          </Field>
+          <Field label="Role" hint={roles.find((r) => r.slug === role)?.description}>
+            <select className={inputClass} value={role} onChange={(e) => setRole(e.target.value)} disabled={isSelf}>
+              {roles.map((r) => (
+                <option key={r.slug} value={r.slug}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {isSuperAdmin && orgs.length > 0 && (
+            <Field label="Organization">
+              <select
+                className={inputClass}
+                value={organizationId}
+                onChange={(e) => setOrganizationId(Number(e.target.value))}
+              >
+                {orgs.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+        </div>
+        <div className="space-y-2.5">
+          <Checkbox
+            label="Must choose a new password at the next sign-in"
+            checked={mustChange}
+            onChange={setMustChange}
+          />
+          {user && !isSelf && (
+            <Checkbox label="Account locked" hint="A locked account cannot sign in." checked={locked} onChange={setLocked} />
+          )}
+        </div>
+        {error && <Alert>{error}</Alert>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? 'Saving…' : user ? 'Save changes' : 'Add user'}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   )
 }

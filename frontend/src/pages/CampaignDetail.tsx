@@ -20,20 +20,20 @@ import {
   type Result,
 } from '../lib/api'
 
-const FUNNEL_COLOR = '#6366f1'
+const FUNNEL_COLOR = '#ee6a22'
 const STATUS_COLORS: Record<string, string> = {
-  'Email Sent': '#64748b',
-  Sending: '#64748b',
-  Scheduled: '#475569',
+  'Email Sent': '#6c7179',
+  Sending: '#6c7179',
+  Scheduled: '#4b4f55',
   'Email Opened': '#eab308',
-  'Clicked Link': '#f97316',
+  'Clicked Link': '#fb923c',
   'Submitted Data': '#ef4444',
   'Email Reported': '#22c55e',
   Error: '#dc2626',
 }
 
 function statusColor(status: string): string {
-  return STATUS_COLORS[status] ?? '#64748b'
+  return STATUS_COLORS[status] ?? '#6c7179'
 }
 
 function pct(n: number, total: number): string {
@@ -209,7 +209,7 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
       </div>
 
       {/* Funnel */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+      <div className="rounded-lg border border-slate-800 bg-slate-900 p-5">
         <h2 className="mb-4 font-medium text-slate-200">Funnel</h2>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
           {funnelData(summary.stats).map((f) => (
@@ -223,10 +223,10 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
         <div className="mt-6 h-64">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={funnelData(summary.stats)}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-              <XAxis dataKey="stage" stroke="#94a3b8" />
-              <YAxis stroke="#94a3b8" allowDecimals={false} />
-              <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #1e293b' }} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#232528" />
+              <XAxis dataKey="stage" stroke="#979ca4" />
+              <YAxis stroke="#979ca4" allowDecimals={false} />
+              <Tooltip contentStyle={{ background: '#141517', border: '1px solid #232528' }} />
               <Bar dataKey="count" fill={FUNNEL_COLOR} radius={[4, 4, 0, 0]} isAnimationActive={false} />
             </BarChart>
           </ResponsiveContainer>
@@ -235,7 +235,7 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
 
       {/* Department / position breakdown */}
       {positions && positions.length > 0 && (
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+        <div className="rounded-lg border border-slate-800 bg-slate-900 p-5">
           <h2 className="mb-1 font-medium text-slate-200">By department / position</h2>
           <p className="mb-4 text-xs text-slate-500">
             Grouped by each recipient's Position at the time the campaign was sent.
@@ -243,10 +243,10 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={positionChartData(positions)}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="position" stroke="#94a3b8" />
-                <YAxis stroke="#94a3b8" allowDecimals={false} />
-                <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #1e293b' }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#232528" />
+                <XAxis dataKey="position" stroke="#979ca4" />
+                <YAxis stroke="#979ca4" allowDecimals={false} />
+                <Tooltip contentStyle={{ background: '#141517', border: '1px solid #232528' }} />
                 <Legend />
                 <Bar dataKey="Opened" fill="#eab308" isAnimationActive={false} />
                 <Bar dataKey="Clicked" fill="#f97316" isAnimationActive={false} />
@@ -284,7 +284,7 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
       )}
 
       {/* Recipients */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900">
+      <div className="rounded-lg border border-slate-800 bg-slate-900">
         <div className="border-b border-slate-800 px-5 py-3">
           <h2 className="font-medium text-slate-200">Recipients</h2>
         </div>
@@ -338,7 +338,7 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
       </div>
 
       {/* Timeline */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900">
+      <div className="rounded-lg border border-slate-800 bg-slate-900">
         <div className="border-b border-slate-800 px-5 py-3">
           <h2 className="font-medium text-slate-200">Timeline</h2>
         </div>

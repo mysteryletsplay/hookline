@@ -94,6 +94,11 @@ export interface Role {
   description: string
 }
 
+export interface ApiMessage {
+  success: boolean
+  message: string
+}
+
 export interface Organization {
   id: number
   name: string
@@ -242,14 +247,46 @@ export const organizationsApi = {
   current: () => api.get<Organization>('/organizations/me'),
   create: (org: Partial<Organization>) => api.post<Organization>('/organizations/', org),
   update: (id: number, org: Partial<Organization>) => api.put<Organization>(`/organizations/${id}`, org),
-  remove: (id: number) => api.delete<{ success: boolean; message: string }>(`/organizations/${id}`),
+  remove: (id: number) => api.delete<ApiMessage>(`/organizations/${id}`),
 }
 
 // ---- Users ----
 
+// What POST /users/ and PUT /users/{id} accept. On update the server takes
+// every field as the new value, so always send the full set; an empty
+// password leaves the stored one unchanged.
+export interface UserInput {
+  username: string
+  password?: string
+  role: string
+  organization_id?: number
+  password_change_required: boolean
+  account_locked: boolean
+}
+
 export const usersApi = {
   list: () => api.get<User[]>('/users/'),
   get: (id: number) => api.get<User>(`/users/${id}`),
+  create: (u: UserInput) => api.post<User>('/users/', u),
+  update: (id: number, u: UserInput) => api.put<User>(`/users/${id}`, u),
+  remove: (id: number) => api.delete<ApiMessage>(`/users/${id}`),
+}
+
+export const ROLES: { slug: string; name: string; description: string }[] = [
+  { slug: 'user', name: 'User', description: 'Runs campaigns with their own templates and groups' },
+  { slug: 'admin', name: 'Org Admin', description: 'Also manages the users of their organization' },
+  { slug: 'super_admin', name: 'Super Admin', description: 'Manages every organization' },
+]
+
+// ---- Account ----
+
+export const accountApi = {
+  // Replaces the signed-in account's API key; the old one stops working.
+  resetApiKey: async () => {
+    const res = await api.post<ApiMessage & { data: string }>('/reset')
+    setStoredApiKey(res.data)
+    return res.data
+  },
 }
 
 // ---- Campaigns ----
@@ -261,8 +298,145 @@ export const campaignsApi = {
   summary: (id: number) => api.get<CampaignSummary>(`/campaigns/${id}/summary`),
   results: (id: number) => api.get<CampaignResults>(`/campaigns/${id}/results`),
   positionStats: (id: number) => api.get<PositionStats[]>(`/campaigns/${id}/positions`),
+  create: (c: CampaignInput) => api.post<Campaign>('/campaigns/', c),
+  remove: (id: number) => api.delete<ApiMessage>(`/campaigns/${id}`),
+  complete: (id: number) => api.get<ApiMessage>(`/campaigns/${id}/complete`),
   exportPDF: (id: number, name: string) => downloadFile(`/campaigns/${id}/export.pdf`, `${name}.pdf`),
   exportExcel: (id: number, name: string) => downloadFile(`/campaigns/${id}/export.xlsx`, `${name}.xlsx`),
+}
+
+// A campaign refers to its template, landing page, sending profile and
+// groups by name; the server looks them up among the caller's own objects.
+export interface CampaignInput {
+  name: string
+  template: { name: string }
+  page: { name: string }
+  smtp: { name: string }
+  url: string
+  launch_date?: string
+  send_by_date?: string
+  groups: { name: string }[]
+}
+
+// ---- Recipient groups ----
+
+export interface Target {
+  email: string
+  first_name: string
+  last_name: string
+  position: string
+}
+
+export interface Group {
+  id: number
+  name: string
+  modified_date: string
+  targets: Target[]
+}
+
+export const groupsApi = {
+  list: () => api.get<Group[]>('/groups/'),
+  create: (g: { name: string; targets: Target[] }) => api.post<Group>('/groups/', g),
+  update: (g: { id: number; name: string; targets: Target[] }) => api.put<Group>(`/groups/${g.id}`, g),
+  remove: (id: number) => api.delete<ApiMessage>(`/groups/${id}`),
+}
+
+// ---- Email templates and landing pages (the caller's own, editable copies) ----
+
+export interface EmailTemplate {
+  id: number
+  name: string
+  envelope_sender: string
+  subject: string
+  text: string
+  html: string
+  modified_date: string
+}
+
+export interface LandingPage {
+  id: number
+  name: string
+  html: string
+  capture_credentials: boolean
+  capture_passwords: boolean
+  redirect_url: string
+  awareness_enabled: boolean
+  awareness_html: string
+  modified_date: string
+}
+
+export const templatesApi = {
+  list: () => api.get<EmailTemplate[]>('/templates/'),
+  remove: (id: number) => api.delete<ApiMessage>(`/templates/${id}`),
+}
+
+export const pagesApi = {
+  list: () => api.get<LandingPage[]>('/pages/'),
+  remove: (id: number) => api.delete<ApiMessage>(`/pages/${id}`),
+}
+
+// ---- Connections: sending profiles (SMTP), reporting mailbox (IMAP), webhooks ----
+
+export interface SendingProfile {
+  id: number
+  interface_type: string
+  name: string
+  host: string
+  username?: string
+  password?: string
+  from_address: string
+  ignore_cert_errors: boolean
+  headers: { key: string; value: string }[]
+  modified_date?: string
+}
+
+export const smtpApi = {
+  list: () => api.get<SendingProfile[]>('/smtp/'),
+  create: (s: Omit<SendingProfile, 'id'>) => api.post<SendingProfile>('/smtp/', s),
+  update: (s: SendingProfile) => api.put<SendingProfile>(`/smtp/${s.id}`, s),
+  remove: (id: number) => api.delete<ApiMessage>(`/smtp/${id}`),
+  sendTest: (profile: Omit<SendingProfile, 'id'>, to: Target) =>
+    api.post<ApiMessage>('/util/send_test_email', { smtp: profile, ...to }),
+}
+
+// The server encodes port and imap_freq as strings.
+export interface ImapSettings {
+  enabled: boolean
+  host: string
+  port: string
+  username: string
+  password: string
+  tls: boolean
+  ignore_cert_errors: boolean
+  folder: string
+  restrict_domain: string
+  delete_reported_campaign_email: boolean
+  imap_freq: string
+  last_login?: string
+}
+
+export const imapApi = {
+  // The server keeps at most one mailbox per user and answers with a list.
+  get: async () => (await api.get<ImapSettings[]>('/imap/'))[0] ?? null,
+  save: (s: ImapSettings) => api.post<ApiMessage>('/imap/', s),
+  // Answers 200 with success:false when the login fails.
+  validate: (s: ImapSettings) => api.post<ApiMessage>('/imap/validate', s),
+}
+
+export interface Webhook {
+  id: number
+  name: string
+  url: string
+  secret: string
+  is_active: boolean
+}
+
+export const webhooksApi = {
+  list: () => api.get<Webhook[]>('/webhooks/'),
+  create: (w: Omit<Webhook, 'id'>) => api.post<Webhook>('/webhooks/', w),
+  update: (w: Webhook) => api.put<Webhook>(`/webhooks/${w.id}`, w),
+  remove: (id: number) => api.delete<ApiMessage>(`/webhooks/${id}`),
+  validate: (id: number) => api.post<ApiMessage>(`/webhooks/${id}/validate`),
 }
 
 // ---- Cross-campaign recipient history ----
