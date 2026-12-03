@@ -55,6 +55,11 @@ const (
 	EventCampaignExported  = "campaign_exported"
 	// EventCampaignScrubbed: the personal data of a campaign was removed.
 	EventCampaignScrubbed = "campaign_scrubbed"
+
+	// Content packs: templates and pages leaving or entering an
+	// organization as a file.
+	EventContentPackExported = "content_pack_exported"
+	EventContentPackImported = "content_pack_imported"
 )
 
 // Outcome values.

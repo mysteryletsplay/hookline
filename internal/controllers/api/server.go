@@ -91,6 +91,8 @@ func (as *Server) registerRoutes() {
 	router.HandleFunc("/reports/analytics", as.Analytics)
 	router.HandleFunc("/tags/", as.Tags)
 	router.HandleFunc("/tags/{id:[0-9]+}", as.Tag)
+	router.HandleFunc("/content-packs/export", as.ContentPackExport)
+	router.HandleFunc("/content-packs/import", as.ContentPackImport)
 	router.HandleFunc("/groups/", as.Groups)
 	router.HandleFunc("/groups/summary", as.GroupsSummary)
 	router.HandleFunc("/groups/{id:[0-9]+}", as.Group)
