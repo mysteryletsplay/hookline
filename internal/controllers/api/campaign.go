@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/hookline/hookline/internal/safe"
 	"net/http"
 	"strconv"
 
@@ -64,7 +65,7 @@ func (as *Server) Campaigns(w http.ResponseWriter, r *http.Request) {
 		// If the campaign is scheduled to launch immediately, send it to the worker.
 		// Otherwise, the worker will pick it up at the scheduled time
 		if c.Status == models.CampaignInProgress {
-			go as.worker.LaunchCampaign(c)
+			safe.Go("campaign launch", func() { as.worker.LaunchCampaign(c) })
 		}
 		JSONResponse(w, withoutSMTPSecret(c), http.StatusCreated)
 	}

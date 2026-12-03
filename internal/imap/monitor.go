@@ -9,6 +9,7 @@ package imap
 import (
 	"bytes"
 	"context"
+	"github.com/hookline/hookline/internal/safe"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -51,7 +52,8 @@ func (im *Monitor) start(ctx context.Context) {
 				if _, ok := usermap[dbuser.Id]; !ok { // If we don't currently have a running Go routine for this user, start one.
 					log.Info("Starting new IMAP monitor for user ", dbuser.Username)
 					usermap[dbuser.Id] = 1
-					go monitor(dbuser.Id, ctx)
+					uid := dbuser.Id
+					safe.Go("IMAP monitor", func() { monitor(uid, ctx) })
 				}
 			}
 			time.Sleep(10 * time.Second) // Every ten seconds we check if a new user has been created

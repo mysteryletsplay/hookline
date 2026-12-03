@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/hookline/hookline/internal/safe"
 	"net/http"
 	"time"
 
@@ -71,9 +72,9 @@ func Send(endPoint EndPoint, data interface{}) error {
 // SendAll sends data to multiple EndPoints
 func SendAll(endPoints []EndPoint, data interface{}) {
 	for _, e := range endPoints {
-		go func(e EndPoint) {
+		safe.Go("webhook delivery", func() {
 			senderInstance.Send(e, data)
-		}(e)
+		})
 	}
 }
 

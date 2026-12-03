@@ -3,6 +3,7 @@ package mailer
 import (
 	"context"
 	"fmt"
+	"github.com/hookline/hookline/internal/safe"
 	"io"
 	"net/textproto"
 
@@ -86,14 +87,14 @@ func (mw *MailWorker) Start(ctx context.Context) {
 			if len(ms) == 0 {
 				continue
 			}
-			go func(ctx context.Context, ms []Mail) {
+			safe.Go("mail delivery", func() {
 				dialer, err := ms[0].GetDialer()
 				if err != nil {
 					errorMail(err, ms)
 					return
 				}
 				sendMail(ctx, dialer, ms)
-			}(ctx, ms)
+			})
 		}
 	}
 }
