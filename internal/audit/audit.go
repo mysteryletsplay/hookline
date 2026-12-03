@@ -112,7 +112,7 @@ var (
 func Setup(c *Config) error {
 	mu.Lock()
 	defer mu.Unlock()
-	closeLocked()
+	_ = closeLocked()
 	if c == nil || !c.Enabled {
 		return nil
 	}
