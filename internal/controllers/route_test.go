@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/hookline/hookline/internal/models"
 )
 
 func attemptLogin(t *testing.T, ctx *testContext, client *http.Client, username, password, optionalPath string) *http.Response {
@@ -127,5 +128,34 @@ func TestAccountLocked(t *testing.T) {
 	expected := http.StatusUnauthorized
 	if got != expected {
 		t.Fatalf("invalid status code received. expected %d got %d", expected, got)
+	}
+}
+
+// The legacy login only knows the password. An account that has a security
+// key, or whose organization requires one, cannot use it to skip the key.
+func TestLegacyLoginRefusesSecurityKeyAccounts(t *testing.T) {
+	ctx := setupTest(t)
+	defer tearDown(t, ctx)
+	if resp := attemptLogin(t, ctx, nil, "admin", "gophish", ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected the login without a key to work, got %d", resp.StatusCode)
+	}
+
+	key := models.WebAuthnCredential{UserId: 1, CredentialID: "legacy-test", PublicKey: []byte{1}}
+	if err := models.PostWebAuthnCredential(&key); err != nil {
+		t.Fatal(err)
+	}
+	if resp := attemptLogin(t, ctx, nil, "admin", "gophish", ""); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("an account with a security key signed in with its password alone: %d", resp.StatusCode)
+	}
+
+	if _, err := models.DeleteWebAuthnCredentials(1); err != nil {
+		t.Fatal(err)
+	}
+	admin, _ := models.GetUser(1)
+	if _, err := models.SetOrganizationSecurity(admin.OrganizationId, true, false); err != nil {
+		t.Fatal(err)
+	}
+	if resp := attemptLogin(t, ctx, nil, "admin", "gophish", ""); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("an account that must register a security key signed in without one: %d", resp.StatusCode)
 	}
 }
