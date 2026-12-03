@@ -4,6 +4,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { analyticsApi, campaignsApi, type CampaignSummary, type OrganizationAnalytics } from '../lib/api'
 import { ChartCard, Donut, RateBar, RiskTag } from '../components/charts'
 import { ACTION_LABEL, RISK_COLOR, day, due, outcomeSlices, personName, reportedSlices, riskSlices } from '../lib/analytics'
+import { PhishScaleTrend } from '../components/PhishScale'
 import { useAuth } from '../context/useAuth'
 import { Button, PageHeader } from '../components/ui'
 
@@ -82,6 +83,8 @@ export default function Dashboard() {
         <StatCard label="In progress" value={loading ? '…' : inProgress} />
         <StatCard label="Completed" value={loading ? '…' : completed} />
       </div>
+
+      <PhishScaleTrend />
 
       {analytics && analytics.outcomes.delivered > 0 && (
         <>
