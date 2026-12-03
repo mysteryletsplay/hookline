@@ -255,6 +255,14 @@ func (as *Server) User(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: ErrInsufficientPermission.Error()}, http.StatusBadRequest)
 			return
 		}
+		// The same goes for the lock and the forced password change: without
+		// this, a user could clear either flag on their own record with
+		// their API key. Ported from Gophish-NG.
+		if !hasSystem && (ur.AccountLocked != existingUser.AccountLocked ||
+			ur.PasswordChangeRequired != existingUser.PasswordChangeRequired) {
+			JSONResponse(w, models.Response{Success: false, Message: ErrInsufficientPermission.Error()}, http.StatusBadRequest)
+			return
+		}
 		// Only a Super Admin may grant (or already hold) the Super Admin
 		// role. Otherwise an Org Admin could promote a user straight past
 		// every organization boundary this package enforces.

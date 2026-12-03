@@ -333,3 +333,53 @@ func TestLoginIsRateLimited(t *testing.T) {
 	w, _ := loginAs(t, testCtx, loginRequest{Username: "someone-else", Password: "guess"})
 	expectStatus(t, w, http.StatusUnauthorized)
 }
+
+// A user cannot lift a forced password change, or lock state, on their own
+// account with their API key; an admin of the organization still can.
+func TestUserCannotClearOwnAccountFlags(t *testing.T) {
+	testCtx := setupTest(t)
+	member := createUserInOrg(t, "member", models.RoleUser, testCtx.admin.OrganizationId)
+	member.PasswordChangeRequired = true
+	if err := models.PutUser(&member); err != nil {
+		t.Fatalf("error updating user: %v", err)
+	}
+	url := fmt.Sprintf("/api/users/%d", member.Id)
+
+	clear := userRequest{Username: member.Username, Role: models.RoleUser}
+	expectStatus(t, call(t, testCtx, http.MethodPut, url, member.ApiKey, clear), http.StatusBadRequest)
+	lock := userRequest{Username: member.Username, Role: models.RoleUser, PasswordChangeRequired: true, AccountLocked: true}
+	expectStatus(t, call(t, testCtx, http.MethodPut, url, member.ApiKey, lock), http.StatusBadRequest)
+	got, err := models.GetUser(member.Id)
+	if err != nil {
+		t.Fatalf("error getting user: %v", err)
+	}
+	if !got.PasswordChangeRequired || got.AccountLocked {
+		t.Fatalf("the user changed their own account flags: %+v", got)
+	}
+
+	// Unchanged flags are still a valid self-service update.
+	keep := userRequest{Username: member.Username, Role: models.RoleUser, PasswordChangeRequired: true}
+	expectStatus(t, call(t, testCtx, http.MethodPut, url, member.ApiKey, keep), http.StatusOK)
+	expectStatus(t, call(t, testCtx, http.MethodPut, url, testCtx.apiKey, clear), http.StatusOK)
+}
+
+// A locked user cannot unlock the account with the API key: the key is
+// refused before the request reaches the user endpoint.
+func TestLockedUserCannotUnlockWithAPIKey(t *testing.T) {
+	testCtx := setupTest(t)
+	member := createUserInOrg(t, "member", models.RoleUser, testCtx.admin.OrganizationId)
+	member.AccountLocked = true
+	if err := models.PutUser(&member); err != nil {
+		t.Fatalf("error locking user: %v", err)
+	}
+	unlock := userRequest{Username: member.Username, Role: models.RoleUser}
+	url := fmt.Sprintf("/api/users/%d", member.Id)
+	expectStatus(t, call(t, testCtx, http.MethodPut, url, member.ApiKey, unlock), http.StatusUnauthorized)
+	got, err := models.GetUser(member.Id)
+	if err != nil {
+		t.Fatalf("error getting user: %v", err)
+	}
+	if !got.AccountLocked {
+		t.Fatal("a locked user unlocked their own account")
+	}
+}
