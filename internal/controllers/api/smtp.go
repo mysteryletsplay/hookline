@@ -26,6 +26,7 @@ func (as *Server) SendingProfiles(w http.ResponseWriter, r *http.Request) {
 				ss[i].Password = ""
 			}
 		}
+		ss = filterByTag(r, models.TaggableSMTP, ss, func(s models.SMTP) int64 { return s.Id })
 		JSONResponse(w, ss, http.StatusOK)
 	//POST: Create a new SMTP and return it as JSON
 	case "POST":

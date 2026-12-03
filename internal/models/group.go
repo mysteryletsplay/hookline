@@ -20,6 +20,9 @@ type Group struct {
 	Name           string    `json:"name"`
 	ModifiedDate   time.Time `json:"modified_date"`
 	Targets        []Target  `json:"targets" gorm:"-"`
+	// Tags are the names of the organization's tags on this object. nil in
+	// a request leaves them as they are.
+	Tags []string `json:"tags" gorm:"-"`
 }
 
 // GroupSummaries is a struct representing the overview of Groups.
@@ -36,6 +39,7 @@ type GroupSummary struct {
 	Name         string    `json:"name"`
 	ModifiedDate time.Time `json:"modified_date"`
 	NumTargets   int64     `json:"num_targets"`
+	Tags         []string  `json:"tags" gorm:"-"`
 }
 
 // GroupTarget is used for a many-to-many relationship between 1..* Groups and 1..* Targets
@@ -97,6 +101,9 @@ var ErrNoTargetsSpecified = errors.New("No targets specified")
 
 // Validate performs validation on a group given by the user
 func (g *Group) Validate() error {
+	if err := validateTagNames(normalizeTagNames(g.Tags)); err != nil {
+		return err
+	}
 	switch {
 	case g.Name == "":
 		return ErrGroupNameNotSpecified
@@ -120,6 +127,10 @@ func GetGroups(oid int64) ([]Group, error) {
 			log.Error(err)
 		}
 	}
+	tags, _ := tagsByObject(TaggableGroup, oid)
+	for i := range gs {
+		gs[i].Tags = tagsOrEmpty(tags, gs[i].Id)
+	}
 	return gs, nil
 }
 
@@ -140,6 +151,10 @@ func GetGroupSummaries(oid int64) (GroupSummaries, error) {
 			return gs, err
 		}
 	}
+	tags, _ := tagsByObject(TaggableGroup, oid)
+	for i := range gs.Groups {
+		gs.Groups[i].Tags = tagsOrEmpty(tags, gs.Groups[i].Id)
+	}
 	gs.Total = int64(len(gs.Groups))
 	return gs, nil
 }
@@ -156,6 +171,7 @@ func GetGroup(id int64, oid int64) (Group, error) {
 	if err != nil {
 		log.Error(err)
 	}
+	loadTags(&g.Tags, TaggableGroup, g.Id, oid)
 	return g, nil
 }
 
@@ -174,6 +190,7 @@ func GetGroupSummary(id int64, oid int64) (GroupSummary, error) {
 	if err != nil {
 		return g, err
 	}
+	loadTags(&g.Tags, TaggableGroup, g.Id, oid)
 	return g, nil
 }
 
@@ -222,7 +239,7 @@ func PostGroup(g *Group) error {
 		tx.Rollback()
 		return err
 	}
-	return nil
+	return saveTags(&g.Tags, TaggableGroup, g.Id, g.OrganizationId)
 }
 
 // PutGroup updates the given group if found in the database.
@@ -302,7 +319,7 @@ func PutGroup(g *Group) error {
 		tx.Rollback()
 		return err
 	}
-	return nil
+	return saveTags(&g.Tags, TaggableGroup, g.Id, g.OrganizationId)
 }
 
 // DeleteGroup deletes a given group by group ID and user ID
@@ -319,7 +336,7 @@ func DeleteGroup(g *Group) error {
 		log.Error(err)
 		return err
 	}
-	return err
+	return deleteTagsFor(TaggableGroup, g.Id)
 }
 
 func insertTargetIntoGroup(tx *gorm.DB, t Target, gid int64) error {

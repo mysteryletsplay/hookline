@@ -51,6 +51,9 @@ type SMTP struct {
 	// CC is a comma-separated list of addresses that receive a copy of
 	// every email sent through this profile. Empty means none.
 	CC string `json:"cc"`
+	// Tags are the names of the organization's tags on this object. nil in
+	// a request leaves them as they are.
+	Tags []string `json:"tags" gorm:"-"`
 }
 
 // ErrInvalidSendRate indicates that a negative send rate was provided
@@ -103,6 +106,9 @@ func (s SMTP) TableName() string {
 
 // Validate ensures that SMTP configs/connections are valid
 func (s *SMTP) Validate() error {
+	if err := validateTagNames(normalizeTagNames(s.Tags)); err != nil {
+		return err
+	}
 	switch {
 	case s.FromAddress == "":
 		return ErrFromAddressNotSpecified
@@ -254,6 +260,10 @@ func GetSMTPs(oid int64) ([]SMTP, error) {
 			return ss, err
 		}
 	}
+	tags, _ := tagsByObject(TaggableSMTP, oid)
+	for i := range ss {
+		ss[i].Tags = tagsOrEmpty(tags, ss[i].Id)
+	}
 	return ss, nil
 }
 
@@ -265,6 +275,7 @@ func GetSMTP(id int64, oid int64) (SMTP, error) {
 		log.Error(err)
 		return s, err
 	}
+	loadTags(&s.Tags, TaggableSMTP, s.Id, oid)
 	err = db.Where("smtp_id=?", s.Id).Find(&s.Headers).Error
 	if err != nil && err != gorm.ErrRecordNotFound {
 		log.Error(err)
@@ -310,6 +321,7 @@ func PostSMTP(s *SMTP) error {
 	err = s.saveEncrypted(func(s *SMTP) error { return nameConflict(db.Save(s).Error) })
 	if err != nil {
 		log.Error(err)
+		return err
 	}
 	// Save custom headers
 	for i := range s.Headers {
@@ -320,7 +332,7 @@ func PostSMTP(s *SMTP) error {
 			return err
 		}
 	}
-	return err
+	return saveTags(&s.Tags, TaggableSMTP, s.Id, s.OrganizationId)
 }
 
 // PutSMTP edits an existing SMTP in the database.
@@ -354,7 +366,7 @@ func PutSMTP(s *SMTP) error {
 			return err
 		}
 	}
-	return err
+	return saveTags(&s.Tags, TaggableSMTP, s.Id, s.OrganizationId)
 }
 
 // DeleteSMTP deletes an existing SMTP in the database.
@@ -369,6 +381,7 @@ func DeleteSMTP(id int64, oid int64) error {
 	err = db.Where("organization_id=?", oid).Delete(SMTP{Id: id}).Error
 	if err != nil {
 		log.Error(err)
+		return err
 	}
-	return err
+	return deleteTagsFor(TaggableSMTP, id)
 }

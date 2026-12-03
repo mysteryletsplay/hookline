@@ -210,5 +210,5 @@ func deleteOrganizationData(oid int64) error {
 			return err
 		}
 	}
-	return nil
+	return deleteOrganizationTags(oid)
 }

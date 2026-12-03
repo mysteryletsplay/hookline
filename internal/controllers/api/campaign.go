@@ -48,6 +48,7 @@ func (as *Server) Campaigns(w http.ResponseWriter, r *http.Request) {
 		for i := range cs {
 			cs[i] = withoutSMTPSecret(cs[i])
 		}
+		cs = filterByTag(r, models.TaggableCampaign, cs, func(c models.Campaign) int64 { return c.Id })
 		JSONResponse(w, cs, http.StatusOK)
 	//POST: Create a new campaign and return it as JSON
 	case "POST":
@@ -87,6 +88,8 @@ func (as *Server) CampaignsSummary(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 			return
 		}
+		cs.Campaigns = filterByTag(r, models.TaggableCampaign, cs.Campaigns, func(c models.CampaignSummary) int64 { return c.Id })
+		cs.Total = int64(len(cs.Campaigns))
 		JSONResponse(w, cs, http.StatusOK)
 	}
 }

@@ -23,6 +23,7 @@ func (as *Server) Groups(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: "No groups found"}, http.StatusNotFound)
 			return
 		}
+		gs = filterByTag(r, models.TaggableGroup, gs, func(g models.Group) int64 { return g.Id })
 		JSONResponse(w, gs, http.StatusOK)
 	//POST: Create a new group and return it as JSON
 	case "POST":
@@ -60,6 +61,8 @@ func (as *Server) GroupsSummary(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 			return
 		}
+		gs.Groups = filterByTag(r, models.TaggableGroup, gs.Groups, func(g models.GroupSummary) int64 { return g.Id })
+		gs.Total = int64(len(gs.Groups))
 		JSONResponse(w, gs, http.StatusOK)
 	}
 }
