@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { ActiveOrganization, User } from '../lib/api'
+import type { ActiveOrganization, SecurityKeyStep, User } from '../lib/api'
 
 export interface AuthContextValue {
   user: User | null
@@ -14,7 +14,13 @@ export interface AuthContextValue {
   workingOrgName: string
   openOrganization: (org: ActiveOrganization) => void
   closeOrganization: () => void
-  login: (username: string, password: string, newPassword?: string) => Promise<void>
+  /**
+   * Signs in. Resolves with null when that is done, or with the security
+   * key step the account has to take first (see completeSecurityKey).
+   */
+  login: (username: string, password: string, newPassword?: string) => Promise<SecurityKeyStep | null>
+  /** Asks the security key and finishes the login. `name` names a newly registered key. */
+  completeSecurityKey: (step: SecurityKeyStep, name?: string) => Promise<void>
   logout: () => void
 }
 
