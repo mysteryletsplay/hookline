@@ -131,6 +131,12 @@ func TestUpgradeFromGophish(t *testing.T) {
 	if err != nil || len(tmpl.Attachments) != 1 || tmpl.Attachments[0].Name != "a.txt" {
 		t.Fatalf("unexpected template: %+v (%v)", tmpl, err)
 	}
+	// Gophish allowed two templates of the same name. Names are unique
+	// within an organization now, so the newer one was renamed.
+	renamed, err := GetTemplateByName("Old Template (2)", org.Id)
+	if err != nil || renamed.Id != 2 {
+		t.Fatalf("expected the duplicate template to be renamed: %+v (%v)", renamed, err)
+	}
 	smtp, err := GetSMTPByName("Old Relay", org.Id)
 	if err != nil {
 		t.Fatalf("error getting sending profile: %v", err)
@@ -304,8 +310,13 @@ func TestSetupIsRepeatable(t *testing.T) {
 	if err := db.Table("goose_db_version").Count(&versions).Error; err != nil {
 		t.Fatal(err)
 	}
-	if versions != 30 {
-		t.Fatalf("expected the 30 recorded migrations to stay as they are, got %d", versions)
+	files, err := filepath.Glob(filepath.Join(before.MigrationsPath, "*.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// goose keeps one extra row for the initial version 0.
+	if expected := int64(len(files) + 1); versions != expected {
+		t.Fatalf("expected the %d recorded migrations to stay as they are, got %d", expected, versions)
 	}
 }
 

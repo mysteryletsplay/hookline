@@ -122,7 +122,7 @@ INSERT INTO "targets" VALUES(1,'Carla','C','carla@example.com','Sales');
 INSERT INTO "targets" VALUES(2,'Dirk','D','dirk@example.com','');
 CREATE TABLE "templates" ("id" integer primary key autoincrement,"user_id" bigint,"name" varchar(255),"subject" varchar(255),"text" varchar(255),"html" varchar(255),"modified_date" datetime , envelope_sender varchar(255));
 INSERT INTO "templates" VALUES(1,1,'Old Template','Invoice','','<html><body>{{.FirstName}} <a href="{{.URL}}">x</a></body></html>','2021-05-04 08:00:00+00:00','');
-INSERT INTO "templates" VALUES(2,2,'Operator Template','Hello','hi {{.URL}}','','2021-05-04 08:00:00+00:00','');
+INSERT INTO "templates" VALUES(2,2,'Old Template','Hello','hi {{.URL}}','','2021-05-04 08:00:00+00:00','');
 CREATE TABLE "users" ("id" integer primary key autoincrement,"username" varchar(255) NOT NULL UNIQUE,"hash" varchar(255),"api_key" varchar(255) NOT NULL UNIQUE , "role_id" INTEGER, password_change_required BOOLEAN, last_login datetime, account_locked BOOLEAN);
 INSERT INTO "users" VALUES(1,'admin','$2a$10$zvdkR.euSTddyJpcFP7snu0aAzdNg05/.YvoOrI61fuyWngJTD9Ze','gophishapikey00000000000000000000000000000000000000000000000000001',1,0,'2021-05-04 08:00:00+00:00',0);
 INSERT INTO "users" VALUES(2,'operator','$2a$10$zvdkR.euSTddyJpcFP7snu0aAzdNg05/.YvoOrI61fuyWngJTD9Ze','gophishapikey00000000000000000000000000000000000000000000000000002',2,0,'0001-01-01 00:00:00+00:00',0);

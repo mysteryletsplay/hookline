@@ -202,7 +202,7 @@ func PostGroup(g *Group) error {
 	}
 	// Insert the group into the DB
 	tx := db.Begin()
-	err := tx.Save(g).Error
+	err := nameConflict(tx.Save(g).Error)
 	if err != nil {
 		tx.Rollback()
 		log.Error(err)
@@ -290,9 +290,11 @@ func PutGroup(g *Group) error {
 			return err
 		}
 	}
-	err = tx.Save(g).Error
+	err = nameConflict(tx.Save(g).Error)
 	if err != nil {
 		log.Error(err)
+		// Without the rollback the transaction would keep its connection.
+		tx.Rollback()
 		return err
 	}
 	err = tx.Commit().Error

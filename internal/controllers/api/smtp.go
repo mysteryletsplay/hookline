@@ -43,7 +43,7 @@ func (as *Server) SendingProfiles(w http.ResponseWriter, r *http.Request) {
 		s.OrganizationId = ctx.Get(r, "organization_id").(int64)
 		err = models.PostSMTP(&s)
 		if err != nil {
-			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
+			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, saveErrorStatus(err, http.StatusInternalServerError))
 			return
 		}
 		JSONResponse(w, s, http.StatusCreated)
@@ -90,7 +90,7 @@ func (as *Server) SendingProfile(w http.ResponseWriter, r *http.Request) {
 		s.OrganizationId = ctx.Get(r, "organization_id").(int64)
 		err = models.PutSMTP(&s)
 		if err != nil {
-			JSONResponse(w, models.Response{Success: false, Message: "Error updating page"}, http.StatusInternalServerError)
+			JSONResponse(w, models.Response{Success: false, Message: "Error updating sending profile: " + err.Error()}, saveErrorStatus(err, http.StatusInternalServerError))
 			return
 		}
 		JSONResponse(w, s, http.StatusOK)

@@ -85,7 +85,7 @@ func (as *Server) Page(w http.ResponseWriter, r *http.Request) {
 		p.OrganizationId = ctx.Get(r, "organization_id").(int64)
 		err = models.PutPage(&p)
 		if err != nil {
-			JSONResponse(w, models.Response{Success: false, Message: "Error updating page: " + err.Error()}, http.StatusInternalServerError)
+			JSONResponse(w, models.Response{Success: false, Message: "Error updating page: " + err.Error()}, saveErrorStatus(err, http.StatusInternalServerError))
 			return
 		}
 		JSONResponse(w, p, http.StatusOK)

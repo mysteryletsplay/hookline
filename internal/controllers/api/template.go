@@ -91,7 +91,7 @@ func (as *Server) Template(w http.ResponseWriter, r *http.Request) {
 		t.OrganizationId = ctx.Get(r, "organization_id").(int64)
 		err = models.PutTemplate(&t)
 		if err != nil {
-			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusBadRequest)
+			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, saveErrorStatus(err, http.StatusBadRequest))
 			return
 		}
 		JSONResponse(w, t, http.StatusOK)
