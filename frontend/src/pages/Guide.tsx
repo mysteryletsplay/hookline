@@ -5,6 +5,7 @@ import { Code, DocLayout, DocSection, ExternalDoc } from '../components/docs'
 const toc = [
   { id: 'first-campaign', label: 'Your first campaign' },
   { id: 'results', label: 'Reading the results' },
+  { id: 'tags', label: 'Tags and content packs' },
   { id: 'training', label: 'Risk and training plan' },
   { id: 'roles', label: 'Roles and organizations' },
   { id: 'differences', label: 'HookLine vs. GoPhish' },
@@ -24,6 +25,9 @@ const updates: { version: string; items: string[] }[] = [
       'A campaign can complete itself a set number of days after its last email was due.',
       'Sending profiles have a send rate (emails per second) and a CC field.',
       'The reporting mailbox can sign in with OAuth2 at Microsoft 365 and Google, shows failed logins, and counts reported emails that belong to no campaign.',
+      'Tags: label emails, landing pages, sending profiles, recipient groups and campaigns, and filter every list by them. Tags belong to the organization; rename, colour or delete them under Settings → Tags.',
+      'Content packs: export emails and landing pages, your own or from the built-in library, as one JSON file and import it into another organization or another HookLine. A name that is already taken gets a number, e.g. “Payroll (2)”.',
+      'NIST Phish Scale: rate on the campaign page how hard its email is to recognise. The dashboard shows the difficulty next to the click, submit and report rates of all campaigns, and the PDF and Excel reports contain both.',
       'Optional audit log on the server: sign-ins, changes to users and organizations, campaign launches and deletions, exports and a Super Admin entering an organization are written to a file, each with the organization concerned.',
     ],
   },
@@ -122,6 +126,37 @@ export default function Guide() {
             later for any completed campaign. Two things to keep in mind: in a very small department a result may
             still point to a person, and the recipient groups themselves are not touched. In the training plan,
             anonymized campaigns count in the totals and department figures, not per person.
+          </p>
+          <p>
+            <strong>Detection difficulty (NIST Phish Scale).</strong> A click rate says little without knowing how
+            hard the email was. On the campaign page, <em>Rate this campaign</em> asks for two things: how many cues
+            the email contains that could give it away (spelling mistakes, a sender address that does not fit, a
+            generic greeting, time pressure and so on), and how well its story fits the recipients&apos; work
+            (premise alignment). Few cues and a fitting story make a <em>very difficult</em> email, many cues and an
+            unrelated story a <em>least difficult</em> one. The dashboard lists all campaigns from oldest to newest
+            with their difficulty and rates: a falling click rate only shows progress if the emails did not get
+            easier. Rating and trend are part of the PDF and Excel reports, and the rating stays when a campaign is
+            anonymized.
+          </p>
+        </DocSection>
+
+        <DocSection id="tags" title="Tags and content packs">
+          <p>
+            <strong>Tags.</strong> Emails, landing pages, sending profiles, recipient groups and campaigns can carry
+            up to 20 tags, e.g. <em>finance</em>, <em>Q3</em> or a customer name. Type them into the <em>Tags</em>{' '}
+            field of the editor; a tag that does not exist yet is created. Every list has a tag filter above it.
+            Tags belong to your organization and nobody else sees them. Upper and lower case make no difference:
+            “Finance” and “finance” are the same tag. Under <em>Settings → Tags</em> you rename a tag, give it a
+            colour, see how often it is used, or delete it, which removes it from everything it was on.
+          </p>
+          <p>
+            <strong>Content packs.</strong> A content pack is one JSON file with emails and landing pages. Under{' '}
+            <em>Emails</em> and <em>Landing pages</em>, export everything or tick single entries; a built-in library
+            entry is exported from its preview. <em>Import content pack</em> adds the contents of a file to your
+            organization. Nothing is overwritten: if a name is taken, the imported entry gets a number, e.g.
+            “Payroll (2)”, and the result lists every rename. Tags travel with the entries. A pack holds neither
+            recipients nor sending profiles nor results, but attachments of emails are included, so treat the file
+            like the templates themselves. Auditors can export, not import.
           </p>
         </DocSection>
 

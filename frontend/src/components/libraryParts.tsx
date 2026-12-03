@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from 'react'
-import type { LibraryTemplate } from '../lib/api'
+import { contentPacksApi, type LibraryTemplate } from '../lib/api'
 import { errorMessage } from '../lib/useLoad'
 import { formatDate } from '../lib/format'
 import { Alert, Button, ConfirmDialog, Dialog, EmptyState, Table } from './ui'
 import HtmlPreview from './HtmlPreview'
+import { ImportPackButton, TagChips, TagFilter } from './tags'
+import { filterByTags, useTags } from '../lib/tags'
 
 // Pieces shared by the Emails and Landing pages sections.
 
@@ -104,7 +106,7 @@ export function Thumbnail({ html, title }: { html: string; title: string }) {
 
 // ---- The user's own templates / pages ----
 
-export function OwnList<T extends { id: number; name: string; modified_date: string }>({
+export function OwnList<T extends { id: number; name: string; modified_date: string; tags?: string[] }>({
   kind,
   items,
   error,
@@ -117,6 +119,7 @@ export function OwnList<T extends { id: number; name: string; modified_date: str
   onNew,
   onEdit,
   readOnly = false,
+  pack,
 }: {
   kind: string
   items: T[]
@@ -131,7 +134,26 @@ export function OwnList<T extends { id: number; name: string; modified_date: str
   onEdit: (item: T) => void
   /** Hides everything that creates, changes or deletes an item. */
   readOnly?: boolean
+  /** Which part of a content pack these items are; enables export and import. */
+  pack?: 'templates' | 'pages'
 }) {
+  const { tags } = useTags()
+  const [tagFilter, setTagFilter] = useState<string[]>([])
+  const [selected, setSelected] = useState<number[]>([])
+  const [packError, setPackError] = useState<string | null>(null)
+  const shown = filterByTags(items, tagFilter)
+  const chosen = selected.filter((id) => shown.some((i) => i.id === id))
+
+  async function handleExport() {
+    if (!pack) return
+    setPackError(null)
+    try {
+      await contentPacksApi.export({ [pack]: chosen.length > 0 ? chosen : shown.map((i) => i.id) })
+    } catch (err) {
+      setPackError(errorMessage(err, 'Could not export the content pack'))
+    }
+  }
+
   const [viewing, setViewing] = useState<T | null>(null)
   const [deleting, setDeleting] = useState<T | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -168,6 +190,7 @@ export function OwnList<T extends { id: number; name: string; modified_date: str
             <Button variant="secondary" onClick={onBrowse}>
               Browse built-in templates
             </Button>
+            {!readOnly && pack && <ImportPackButton onImported={reload} />}
           </>
         }
       />
@@ -176,9 +199,22 @@ export function OwnList<T extends { id: number; name: string; modified_date: str
 
   return (
     <>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <TagFilter items={items} value={tagFilter} onChange={setTagFilter} />
+        {pack && (
+          <div className="ml-auto flex items-center gap-2">
+            <Button variant="secondary" size="sm" onClick={() => void handleExport()} disabled={shown.length === 0}>
+              {chosen.length > 0 ? `Export ${chosen.length} selected` : 'Export all as content pack'}
+            </Button>
+            {!readOnly && <ImportPackButton onImported={reload} />}
+          </div>
+        )}
+      </div>
+      {packError && <Alert>{packError}</Alert>}
       <Table>
         <thead>
           <tr>
+            {pack && <th className="w-8" />}
             <th>Name</th>
             <th>{detailLabel}</th>
             <th>Last changed</th>
@@ -186,15 +222,28 @@ export function OwnList<T extends { id: number; name: string; modified_date: str
           </tr>
         </thead>
         <tbody>
-          {items.map((item) => (
+          {shown.map((item) => (
             <tr key={item.id}>
+              {pack && (
+                <td>
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${item.name} for export`}
+                    checked={selected.includes(item.id)}
+                    onChange={(e) =>
+                      setSelected(e.target.checked ? [...selected, item.id] : selected.filter((id) => id !== item.id))
+                    }
+                  />
+                </td>
+              )}
               <td>
                 <button
-                  className="font-medium text-slate-100 hover:text-indigo-400"
+                  className="mr-2 font-medium text-slate-100 hover:text-indigo-400"
                   onClick={() => (readOnly ? setViewing(item) : onEdit(item))}
                 >
                   {item.name}
                 </button>
+                <TagChips names={item.tags} tags={tags} />
               </td>
               <td className="text-slate-400">{detail(item)}</td>
               <td className="text-slate-400">{formatDate(item.modified_date)}</td>

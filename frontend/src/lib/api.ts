@@ -198,6 +198,7 @@ export interface CampaignSummary {
   /** Days after the send-by (or launch) date at which the campaign completes itself; 0 = never. */
   auto_complete_after_days: number
   stats: CampaignStats
+  tags?: string[]
 }
 
 export interface CampaignSummaries {
@@ -441,6 +442,7 @@ export interface CampaignInput {
   groups: { name: string }[]
   scrub_on_complete?: boolean
   auto_complete_after_days?: number
+  tags?: string[]
 }
 
 // ---- Recipient groups ----
@@ -457,12 +459,13 @@ export interface Group {
   name: string
   modified_date: string
   targets: Target[]
+  tags?: string[]
 }
 
 export const groupsApi = {
   list: () => api.get<Group[]>('/groups/'),
-  create: (g: { name: string; targets: Target[] }) => api.post<Group>('/groups/', g),
-  update: (g: { id: number; name: string; targets: Target[] }) => api.put<Group>(`/groups/${g.id}`, g),
+  create: (g: { name: string; targets: Target[]; tags?: string[] }) => api.post<Group>('/groups/', g),
+  update: (g: { id: number; name: string; targets: Target[]; tags?: string[] }) => api.put<Group>(`/groups/${g.id}`, g),
   remove: (id: number) => api.delete<ApiMessage>(`/groups/${id}`),
 }
 
@@ -478,6 +481,8 @@ export interface EmailTemplate {
   modified_date: string
   // Sent back unchanged when a template is saved, or the server drops them.
   attachments?: { content: string; type: string; name: string }[]
+  /** Left out of a save, the template keeps its tags. */
+  tags?: string[]
 }
 
 export interface LandingPage {
@@ -490,6 +495,7 @@ export interface LandingPage {
   awareness_enabled: boolean
   awareness_html: string
   modified_date: string
+  tags?: string[]
 }
 
 export const templatesApi = {
@@ -518,6 +524,7 @@ export interface SendingProfile {
   from_address: string
   ignore_cert_errors: boolean
   headers: { key: string; value: string }[]
+  tags?: string[]
   modified_date?: string
   /** Most emails per second; 0 = no limit. */
   send_rate: number
@@ -590,6 +597,94 @@ export const webhooksApi = {
   update: (w: Webhook) => api.put<Webhook>(`/webhooks/${w.id}`, w),
   remove: (id: number) => api.delete<ApiMessage>(`/webhooks/${id}`),
   validate: (id: number) => api.post<ApiMessage>(`/webhooks/${id}/validate`),
+}
+
+// ---- Tags ----
+
+export interface Tag {
+  id: number
+  name: string
+  /** '' or '#rrggbb' */
+  color: string
+  /** How many objects carry the tag. */
+  count: number
+}
+
+export const tagsApi = {
+  list: () => api.get<Tag[]>('/tags/'),
+  create: (t: { name: string; color: string }) => api.post<Tag>('/tags/', t),
+  update: (t: { id: number; name: string; color: string }) => api.put<Tag>(`/tags/${t.id}`, t),
+  remove: (id: number) => api.delete<ApiMessage>(`/tags/${id}`),
+  setForCampaign: (id: number, tags: string[]) => api.put<{ tags: string[] }>(`/campaigns/${id}/tags`, { tags }),
+}
+
+// ---- Content packs: templates and pages as a file ----
+
+export interface ContentPackImportResult {
+  templates_imported: string[]
+  pages_imported: string[]
+  renamed: { original: string; new: string }[]
+  errors: string[]
+}
+
+export const contentPacksApi = {
+  /** Downloads a pack with the named templates, pages and built-in library entries. */
+  export: (what: { templates?: number[]; pages?: number[]; library?: string[] }, filename = 'hookline-content-pack.json') => {
+    const q = new URLSearchParams()
+    if (what.templates?.length) q.set('templates', what.templates.join(','))
+    if (what.pages?.length) q.set('pages', what.pages.join(','))
+    if (what.library?.length) q.set('library', what.library.join(','))
+    return downloadFile(`/content-packs/export?${q}`, filename)
+  },
+  import: (pack: unknown) => api.post<ContentPackImportResult>('/content-packs/import', pack),
+}
+
+// ---- NIST Phish Scale ----
+
+export type PremiseAlignment = '' | 'high' | 'medium' | 'low'
+
+export interface PhishScaleCue {
+  key: string
+  category: string
+  name: string
+  hint: string
+}
+
+export interface PhishScale {
+  campaign_id: number
+  assessed: boolean
+  premise_alignment: PremiseAlignment
+  notes: string
+  cues: Record<string, number>
+  cue_count: number
+  cue_band: '' | 'few' | 'some' | 'many'
+  difficulty: string
+  difficulty_label: string
+  catalog: PhishScaleCue[]
+}
+
+export interface PhishScaleTrendEntry {
+  campaign_id: number
+  name: string
+  launch_date: string
+  status: string
+  assessed: boolean
+  premise_alignment: PremiseAlignment
+  cue_count: number
+  difficulty: string
+  difficulty_label: string
+  stats: CampaignStats
+  /** Shares of the emails sent, in percent. */
+  click_rate: number
+  submit_rate: number
+  report_rate: number
+}
+
+export const phishScaleApi = {
+  get: (campaignId: number) => api.get<PhishScale>(`/campaigns/${campaignId}/phishscale`),
+  save: (campaignId: number, input: { premise_alignment: PremiseAlignment; notes: string; cues: Record<string, number> }) =>
+    api.put<PhishScale>(`/campaigns/${campaignId}/phishscale`, input),
+  trend: () => api.get<PhishScaleTrendEntry[]>('/reports/phish-scale'),
 }
 
 // ---- Cross-campaign recipient history ----

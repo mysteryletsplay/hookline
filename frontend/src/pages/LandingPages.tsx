@@ -86,6 +86,7 @@ export default function LandingPages() {
       {tab === 'own' && (
         <OwnList
           kind="landing page"
+          pack="pages"
           readOnly={!canEdit}
           items={own.data}
           error={own.error}
