@@ -93,6 +93,71 @@ dashboard's session even though both share the domain.
 Once launched, progress and results are viewable in the dashboard
 (`Campaigns` → a campaign's detail page).
 
+### Completing a campaign
+
+*Complete campaign* on the campaign page (`POST /api/campaigns/{id}/complete`)
+ends a campaign: emails not sent yet are discarded and the links in sent
+emails stop working. With **Complete automatically after** (API field
+`auto_complete_after_days`, `0` = never) HookLine completes the campaign
+itself that many days after its last email was due. The worker checks once
+a minute; with the audit log enabled, the entry carries `"automatic":true`.
+
+### Anonymous campaigns
+
+Tick **Anonymous campaign** (API field `scrub_on_complete`) when only the
+figures are needed. When such a campaign is completed, by hand or
+automatically, its personal data is deleted for good:
+
+- email address, first and last name, IP address and location of every
+  recipient; the address becomes a pseudonym (`anonymized-<id>`)
+- submitted form data and browser details in the timeline
+- emails still waiting to be sent
+
+Status, timestamps and **position** stay, so the funnel, the timeline and the
+per-department statistics remain complete, in the dashboard and in the PDF
+and Excel export. *Anonymize* on the page of any completed campaign
+(`POST /api/campaigns/{id}/scrub`) does the same afterwards; a campaign that
+is still running answers `409`. Neither can be undone, and a database backup
+taken earlier still contains the data.
+
+Keep in mind:
+
+- In a very small department the kept position can still point to a
+  person. Leave the position empty for such recipients, or do not report
+  per department.
+- Only the campaign is anonymized. The recipient groups keep their members.
+- In the training plan (`GET /api/reports/analytics`) anonymized campaigns count
+  in the totals and department figures, but not in the per-person list, the
+  risk levels or the re-test dates; `anonymized_campaigns` says how many
+  there are.
+
+### Send rate and CC
+
+A sending profile has two optional settings:
+
+- **Send rate** (`send_rate`): the maximum number of emails per second for
+  campaigns using this profile; `0` sends as fast as the server accepts.
+  Use it when the mail server throttles or rejects bursts.
+- **CC** (`cc`): comma-separated addresses that receive a copy of every
+  campaign email. The copy is the recipient's own email, including their
+  personal tracking link: a click from the CC address counts for that
+  recipient. Use it for an archive mailbox, not for people who may click.
+
+### Reporting mailbox
+
+*Settings → Reporting mailbox* watches an IMAP mailbox that employees
+forward suspicious mail to; a forwarded campaign email marks its recipient
+as *reported*. The mailbox belongs to the login that configured it.
+
+- **Sign-in**: password, or OAuth2 for Microsoft 365 and Google (see the
+  [setup guide](setup.md#imap-with-oauth2-microsoft-365-google)).
+- **Failed logins** are counted and shown with the last error. After each
+  failure HookLine waits longer before the next attempt (1 s, 2 s, 4 s, …
+  up to 30 minutes), so a wrong password does not lock the account. Saving
+  the settings resets the count.
+- **Reports outside of campaigns** are counted and shown. These emails may
+  be real phishing; they stay in the mailbox for your security team.
+
 ## Attack template library
 
 Eight ready-made pretexts ship with HookLine, each with a German-language
