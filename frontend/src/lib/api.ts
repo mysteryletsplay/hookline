@@ -163,6 +163,9 @@ export interface Campaign {
   page: { name: string }
   results: unknown[]
   groups: unknown[]
+  scrub_on_complete: boolean
+  scrubbed_date: string | null
+  auto_complete_after_days: number
 }
 
 // ---- Campaign reporting & analytics ----
@@ -188,6 +191,12 @@ export interface CampaignSummary {
   completed_date?: string
   status: string
   name: string
+  /** An anonymous campaign: its personal data is removed when it is completed. */
+  scrub_on_complete: boolean
+  /** Set once the personal data was removed. */
+  scrubbed_date: string | null
+  /** Days after the send-by (or launch) date at which the campaign completes itself; 0 = never. */
+  auto_complete_after_days: number
   stats: CampaignStats
 }
 
@@ -223,6 +232,7 @@ export interface CampaignResults {
   id: number
   name: string
   status: string
+  scrubbed_date: string | null
   results: Result[]
   timeline: CampaignEvent[]
 }
@@ -336,6 +346,8 @@ export interface RecipientRisk {
 
 export interface OrganizationAnalytics {
   campaigns: number
+  /** Campaigns without personal data: in the totals and department figures, not in the list of people. */
+  anonymized_campaigns: number
   people: number
   outcomes: OutcomeCounts
   risk: RiskSummary
@@ -409,7 +421,9 @@ export const campaignsApi = {
   positionStats: (id: number) => api.get<PositionStats[]>(`/campaigns/${id}/positions`),
   create: (c: CampaignInput) => api.post<Campaign>('/campaigns/', c),
   remove: (id: number) => api.delete<ApiMessage>(`/campaigns/${id}`),
-  complete: (id: number) => api.get<ApiMessage>(`/campaigns/${id}/complete`),
+  complete: (id: number) => api.post<ApiMessage>(`/campaigns/${id}/complete`, {}),
+  // Removes the personal data of a completed campaign for good.
+  scrub: (id: number) => api.post<ApiMessage>(`/campaigns/${id}/scrub`, {}),
   exportPDF: (id: number, name: string) => downloadFile(`/campaigns/${id}/export.pdf`, `${name}.pdf`),
   exportExcel: (id: number, name: string) => downloadFile(`/campaigns/${id}/export.xlsx`, `${name}.xlsx`),
 }
@@ -425,6 +439,8 @@ export interface CampaignInput {
   launch_date?: string
   send_by_date?: string
   groups: { name: string }[]
+  scrub_on_complete?: boolean
+  auto_complete_after_days?: number
 }
 
 // ---- Recipient groups ----
@@ -503,6 +519,10 @@ export interface SendingProfile {
   ignore_cert_errors: boolean
   headers: { key: string; value: string }[]
   modified_date?: string
+  /** Most emails per second; 0 = no limit. */
+  send_rate: number
+  /** Comma-separated addresses that get a copy of every email. */
+  cc: string
 }
 
 export const smtpApi = {
@@ -528,6 +548,17 @@ export interface ImapSettings {
   delete_reported_campaign_email: boolean
   imap_freq: string
   last_login?: string
+  auth_type: 'basic' | 'oauth2'
+  oauth_provider: '' | 'microsoft' | 'google'
+  oauth_tenant_id: string
+  oauth_client_id: string
+  /** Write-only: never returned; empty keeps the stored secret. */
+  oauth_client_secret?: string
+  oauth_client_secret_set?: boolean
+  oauth_connected?: boolean
+  consecutive_login_errors?: number
+  last_login_error?: string
+  non_campaign_emails_count?: number
 }
 
 export const imapApi = {
@@ -536,7 +567,14 @@ export const imapApi = {
   save: (s: ImapSettings) => api.post<ApiMessage>('/imap/', s),
   // Answers 200 with success:false when the login fails.
   validate: (s: ImapSettings) => api.post<ApiMessage>('/imap/validate', s),
+  // Starts the OAuth2 sign-in for the saved mailbox; the browser then goes to `url`.
+  oauthAuthorize: () =>
+    api.post<{ url: string; redirect_uri: string }>('/imap/oauth/authorize', { origin: window.location.origin }),
+  oauthDisconnect: () => api.post<ApiMessage>('/imap/oauth/disconnect', {}),
 }
+
+/** Where the OAuth2 provider sends the browser back to; to be registered there as redirect URI. */
+export const imapOAuthRedirectUri = () => `${window.location.origin}/api/imap/oauth/callback`
 
 export interface Webhook {
   id: number

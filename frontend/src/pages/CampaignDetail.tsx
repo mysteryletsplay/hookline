@@ -11,6 +11,8 @@ import {
   YAxis,
 } from 'recharts'
 import { Donut } from '../components/charts'
+import { ConfirmDialog } from '../components/ui'
+import { useAuth } from '../context/useAuth'
 import { outcomeSlices, reportedSlices } from '../lib/analytics'
 import {
   campaignsApi,
@@ -154,6 +156,27 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
   const [loading, setLoading] = useState(true)
   const [selectedRecipient, setSelectedRecipient] = useState<string | null>(null)
   const [exporting, setExporting] = useState<'pdf' | 'xlsx' | null>(null)
+  const { canEdit } = useAuth()
+  const [confirming, setConfirming] = useState<'complete' | 'scrub' | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [acting, setActing] = useState(false)
+  const [version, setVersion] = useState(0)
+
+  async function handleAction() {
+    if (!confirming) return
+    setActing(true)
+    setActionError(null)
+    try {
+      if (confirming === 'complete') await campaignsApi.complete(campaignId)
+      else await campaignsApi.scrub(campaignId)
+      setConfirming(null)
+      setVersion((v) => v + 1)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'The request failed')
+    } finally {
+      setActing(false)
+    }
+  }
 
   useEffect(() => {
     Promise.all([campaignsApi.summary(campaignId), campaignsApi.results(campaignId), campaignsApi.positionStats(campaignId)])
@@ -164,7 +187,7 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false))
-  }, [campaignId])
+  }, [campaignId, version])
 
   async function handleExport(format: 'pdf' | 'xlsx') {
     if (!summary) return
@@ -197,6 +220,7 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
     )
   }
 
+  const completed = summary.status === 'Completed'
   const sortedResults: Result[] = [...results.results].sort((a, b) => a.email.localeCompare(b.email))
   const sortedEvents = [...results.timeline].sort(
     (a, b) => new Date(b.time).getTime() - new Date(a.time).getTime(),
@@ -215,6 +239,28 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
           </p>
         </div>
         <div className="flex gap-2">
+          {canEdit && !completed && (
+            <button
+              onClick={() => {
+                setActionError(null)
+                setConfirming('complete')
+              }}
+              className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800"
+            >
+              Complete campaign
+            </button>
+          )}
+          {canEdit && completed && !summary.scrubbed_date && (
+            <button
+              onClick={() => {
+                setActionError(null)
+                setConfirming('scrub')
+              }}
+              className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800"
+            >
+              Anonymize
+            </button>
+          )}
           <button
             onClick={() => handleExport('pdf')}
             disabled={exporting !== null}
@@ -231,6 +277,54 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
           </button>
         </div>
       </div>
+
+      {summary.scrubbed_date ? (
+        <div className="rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-slate-300">
+          <strong className="font-medium text-slate-100">Anonymized</strong> on{' '}
+          {new Date(summary.scrubbed_date).toLocaleDateString()}. Names, email addresses, IP addresses and submitted data
+          were deleted. The figures and the department breakdown are complete; recipients appear under a pseudonym.
+        </div>
+      ) : (
+        summary.scrub_on_complete && (
+          <div className="rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-slate-300">
+            <strong className="font-medium text-slate-100">Anonymous campaign.</strong> Its personal data is deleted
+            when it is completed
+            {summary.auto_complete_after_days > 0
+              ? `, automatically ${summary.auto_complete_after_days} days after the last email is due.`
+              : '. It has no automatic completion, so that happens when someone completes it here.'}
+          </div>
+        )
+      )}
+      {!summary.scrub_on_complete && !completed && summary.auto_complete_after_days > 0 && (
+        <p className="text-sm text-slate-400">
+          Completes automatically {summary.auto_complete_after_days} days after the last email is due.
+        </p>
+      )}
+
+      {confirming && (
+        <ConfirmDialog
+          title={confirming === 'complete' ? 'Complete campaign' : 'Anonymize campaign'}
+          text={
+            confirming === 'complete' ? (
+              <>
+                Emails not sent yet are discarded and the links in sent emails stop working.
+                {summary.scrub_on_complete &&
+                  ' This is an anonymous campaign: names, addresses, IPs and submitted data are deleted for good.'}
+              </>
+            ) : (
+              <>
+                Names, email addresses, IP addresses and submitted data of <strong>{summary.name}</strong> are deleted
+                for good. The figures stay. This cannot be undone.
+              </>
+            )
+          }
+          confirmLabel={confirming === 'complete' ? 'Complete' : 'Delete personal data'}
+          busy={acting}
+          error={actionError}
+          onConfirm={handleAction}
+          onClose={() => setConfirming(null)}
+        />
+      )}
 
       {/* Funnel */}
       <div className="rounded-lg border border-slate-800 bg-slate-900 p-5">
@@ -352,12 +446,14 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
                   <td className="px-5 py-2 text-slate-400">{r.reported ? 'Yes' : 'No'}</td>
                   <td className="px-5 py-2 text-slate-400">{new Date(r.modified_date).toLocaleString()}</td>
                   <td className="px-5 py-2 text-right">
-                    <button
-                      onClick={() => setSelectedRecipient(r.email)}
-                      className="text-xs text-indigo-400 hover:underline"
-                    >
-                      History
-                    </button>
+                    {!summary.scrubbed_date && (
+                      <button
+                        onClick={() => setSelectedRecipient(r.email)}
+                        className="text-xs text-indigo-400 hover:underline"
+                      >
+                        History
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
