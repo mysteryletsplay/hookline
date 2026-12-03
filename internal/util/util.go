@@ -10,7 +10,6 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"math/big"
 	"net/http"
 	"net/mail"
@@ -38,7 +37,7 @@ func ParseMail(r *http.Request) (email.Email, error) {
 	if err != nil {
 		fmt.Println(err)
 	}
-	body, err := ioutil.ReadAll(m.Body)
+	body, err := io.ReadAll(m.Body)
 	e.HTML = body
 	return e, err
 }
@@ -174,8 +173,13 @@ func CheckAndCreateSSL(cp string, kp string) error {
 	if err != nil {
 		return fmt.Errorf("tls certificate generation: failed to open %s for writing: %s", cp, err)
 	}
-	pem.Encode(certOut, &pem.Block{Type: "CERTIFICATE", Bytes: derBytes})
-	certOut.Close()
+	if err := pem.Encode(certOut, &pem.Block{Type: "CERTIFICATE", Bytes: derBytes}); err != nil {
+		_ = certOut.Close()
+		return fmt.Errorf("tls certificate generation: failed to write %s: %s", cp, err)
+	}
+	if err := certOut.Close(); err != nil {
+		return fmt.Errorf("tls certificate generation: failed to write %s: %s", cp, err)
+	}
 
 	keyOut, err := os.OpenFile(kp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
 	if err != nil {
@@ -187,8 +191,13 @@ func CheckAndCreateSSL(cp string, kp string) error {
 		return fmt.Errorf("tls certificate generation: unable to marshal ECDSA private key: %v", err)
 	}
 
-	pem.Encode(keyOut, &pem.Block{Type: "EC PRIVATE KEY", Bytes: b})
-	keyOut.Close()
+	if err := pem.Encode(keyOut, &pem.Block{Type: "EC PRIVATE KEY", Bytes: b}); err != nil {
+		_ = keyOut.Close()
+		return fmt.Errorf("tls certificate generation: failed to write %s: %s", kp, err)
+	}
+	if err := keyOut.Close(); err != nil {
+		return fmt.Errorf("tls certificate generation: failed to write %s: %s", kp, err)
+	}
 
 	log.Info("TLS Certificate Generation complete")
 	return nil

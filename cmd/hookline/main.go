@@ -31,7 +31,6 @@ THE SOFTWARE.
 */
 import (
 	"fmt"
-	"io/ioutil"
 	"net/http"
 	"os"
 	"os/signal"
@@ -64,7 +63,7 @@ var (
 	// serverCmd is the default command: it's what runs when hookline is
 	// invoked with no subcommand, e.g. `hookline --mode=admin`, which is how
 	// the Docker image and every pre-existing deployment starts it.
-	serverCmd = kingpin.Command("server", "Run the HookLine admin and/or phishing server (default).").Default()
+	_ = kingpin.Command("server", "Run the HookLine admin and/or phishing server (default).").Default()
 
 	generateKeyCmd = kingpin.Command("generate-key", "Generate a new HOOKLINE_ENCRYPTION_KEY and exit.")
 
@@ -74,7 +73,7 @@ var (
 
 func main() {
 	// Load the version
-	version, err := ioutil.ReadFile("./VERSION")
+	version, err := os.ReadFile("./VERSION")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -107,7 +106,9 @@ func main() {
 
 	// Configure our various upstream clients to make sure that we restrict
 	// outbound connections as needed.
-	dialer.SetAllowedHosts(conf.AdminConf.AllowedInternalHosts)
+	if err := dialer.SetAllowedHosts(conf.AdminConf.AllowedInternalHosts); err != nil {
+		log.Fatal(err)
+	}
 	webhook.SetTransport(&http.Transport{
 		DialContext: dialer.Dialer().DialContext,
 	})

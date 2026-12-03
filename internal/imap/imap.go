@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"fmt"
+	"io"
 	"regexp"
 	"strconv"
 	"time"
@@ -158,7 +159,9 @@ func (mbox *Mailbox) GetUnread(markAsRead, delete bool) ([]Email, error) {
 		var buf []byte
 		for _, value := range msg.Body {
 			buf = make([]byte, value.Len())
-			value.Read(buf)
+			if _, err := io.ReadFull(value, buf); err != nil {
+				log.Error("Error reading email body: ", err.Error())
+			}
 			break // There should only ever be one item in this map, but I'm not 100% sure
 		}
 

@@ -22,6 +22,3 @@ func resolveOrganization(orgID *int64, uid int64) error {
 	*orgID = u.OrganizationId
 	return nil
 }
-
-// organizationTables are the tables whose rows are owned by an organization.
-var organizationTables = []string{"campaigns", "groups", "templates", "pages", "smtp"}

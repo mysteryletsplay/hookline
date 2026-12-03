@@ -245,13 +245,13 @@ func (ps *PhishingServer) PhishHandler(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	switch {
-	case r.Method == "GET":
+	switch r.Method {
+	case "GET":
 		err = rs.HandleClickedLink(d)
 		if err != nil {
 			log.Error(err)
 		}
-	case r.Method == "POST":
+	case "POST":
 		err = rs.HandleFormSubmit(d)
 		if err != nil {
 			log.Error(err)

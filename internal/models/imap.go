@@ -87,8 +87,8 @@ func (im *IMAP) Validate() error {
 		return ErrInvalidIMAPHost
 	}
 
-	// Make sure 1 >= port <= 65535
-	if im.Port < 1 || im.Port > 65535 {
+	// The type caps the port at 65535, so only zero is out of range.
+	if im.Port < 1 {
 		return ErrInvalidIMAPPort
 	}
 

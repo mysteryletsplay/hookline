@@ -21,8 +21,7 @@ func TestGoRecoversPanic(t *testing.T) {
 	wg.Add(1)
 	Go("test", func() {
 		defer wg.Done()
-		var m map[string]int
-		m["x"] = 1
+		panic("boom")
 	})
 	wg.Wait()
 }

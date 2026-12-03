@@ -38,7 +38,10 @@ var ErrPasswordTooShort = fmt.Errorf("Password must be at least %d characters", 
 // random bytes
 func GenerateSecureKey(n int) string {
 	k := make([]byte, n)
-	io.ReadFull(rand.Reader, k)
+	if _, err := io.ReadFull(rand.Reader, k); err != nil {
+		// Without a working random source every key would be predictable.
+		panic(fmt.Sprintf("unable to read random bytes: %v", err))
+	}
 	return fmt.Sprintf("%x", k)
 }
 

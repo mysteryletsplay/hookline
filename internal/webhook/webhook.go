@@ -73,7 +73,8 @@ func Send(endPoint EndPoint, data interface{}) error {
 func SendAll(endPoints []EndPoint, data interface{}) {
 	for _, e := range endPoints {
 		safe.Go("webhook delivery", func() {
-			senderInstance.Send(e, data)
+			// Send logs its own failures.
+			_ = senderInstance.Send(e, data)
 		})
 	}
 }
