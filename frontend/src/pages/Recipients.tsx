@@ -13,6 +13,7 @@ import {
   inputClass,
 } from '../components/ui'
 import { formatDate } from '../lib/format'
+import { useAuth } from '../context/useAuth'
 
 const EMAIL = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/
 
@@ -60,6 +61,7 @@ function parseRecipients(text: string): { targets: Target[]; skipped: number } {
 
 export default function Recipients() {
   const { data: groups, error, loading, reload } = useLoad(groupsApi.list, [] as Group[])
+  const { canEdit } = useAuth()
   const [editing, setEditing] = useState<Group | 'new' | null>(null)
   const [deleting, setDeleting] = useState<Group | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -85,7 +87,7 @@ export default function Recipients() {
       <PageHeader
         title="Recipients"
         description="Groups of people a campaign is sent to."
-        actions={<Button onClick={() => setEditing('new')}>New group</Button>}
+        actions={canEdit && <Button onClick={() => setEditing('new')}>New group</Button>}
       />
       {error && <Alert>{error}</Alert>}
 
@@ -93,7 +95,7 @@ export default function Recipients() {
         <EmptyState
           title="No recipient groups yet"
           text="A campaign needs at least one group. Add people by hand or import a CSV list."
-          action={<Button onClick={() => setEditing('new')}>New group</Button>}
+          action={canEdit && <Button onClick={() => setEditing('new')}>New group</Button>}
         />
       ) : (
         <Table>
@@ -124,18 +126,20 @@ export default function Recipients() {
                 <td className="text-slate-400">{formatDate(g.modified_date)}</td>
                 <td className="text-right whitespace-nowrap">
                   <Button variant="ghost" size="sm" onClick={() => setEditing(g)}>
-                    Edit
+                    {canEdit ? 'Edit' : 'View'}
                   </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setDeleteError(null)
-                      setDeleting(g)
-                    }}
-                  >
-                    Delete
-                  </Button>
+                  {canEdit && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setDeleteError(null)
+                        setDeleting(g)
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  )}
                 </td>
               </tr>
             ))}
@@ -176,6 +180,7 @@ export default function Recipients() {
 const emptyTarget: Target = { first_name: '', last_name: '', email: '', position: '' }
 
 function GroupDialog({ group, onClose, onSaved }: { group: Group | null; onClose: () => void; onSaved: () => void }) {
+  const { canEdit } = useAuth()
   const [name, setName] = useState(group?.name ?? '')
   const [targets, setTargets] = useState<Target[]>(group?.targets ?? [])
   const [draft, setDraft] = useState<Target>(emptyTarget)
@@ -251,8 +256,14 @@ function GroupDialog({ group, onClose, onSaved }: { group: Group | null; onClose
 
   const cell = `${inputClass} py-1.5`
   return (
-    <Dialog title={group ? `Edit ${group.name}` : 'New recipient group'} size="lg" onClose={onClose}>
+    <Dialog
+      title={group ? (canEdit ? `Edit ${group.name}` : group.name) : 'New recipient group'}
+      size="lg"
+      onClose={onClose}
+    >
       <form onSubmit={handleSubmit} className="space-y-5">
+        {/* A disabled fieldset turns every control inside it read-only. */}
+        <fieldset disabled={!canEdit} className="min-w-0 space-y-5">
         <Field label="Group name">
           <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
         </Field>
@@ -262,7 +273,7 @@ function GroupDialog({ group, onClose, onSaved }: { group: Group | null; onClose
             <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
               Recipients <span className="font-mono text-slate-500">{targets.length}</span>
             </span>
-            <div className="flex gap-2">
+            <div className={canEdit ? 'flex gap-2' : 'hidden'}>
               <Button variant="secondary" size="sm" onClick={() => setShowImport((s) => !s)}>
                 Paste list
               </Button>
@@ -314,6 +325,7 @@ function GroupDialog({ group, onClose, onSaved }: { group: Group | null; onClose
                       <button
                         type="button"
                         aria-label={`Remove ${t.email}`}
+                        hidden={!canEdit}
                         className="rounded px-1.5 text-slate-500 hover:bg-slate-800 hover:text-red-300"
                         onClick={() => setTargets((cur) => cur.filter((x) => x.email !== t.email))}
                       >
@@ -322,7 +334,7 @@ function GroupDialog({ group, onClose, onSaved }: { group: Group | null; onClose
                     </td>
                   </tr>
                 ))}
-                <tr className="bg-slate-950">
+                <tr className={canEdit ? 'bg-slate-950' : 'hidden'}>
                   <td className="p-1.5">
                     <input
                       className={cell}
@@ -377,16 +389,19 @@ function GroupDialog({ group, onClose, onSaved }: { group: Group | null; onClose
             </table>
           </div>
         </div>
+        </fieldset>
 
         {notice && <Alert kind="success">{notice}</Alert>}
         {error && <Alert>{error}</Alert>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
-            Cancel
+            {canEdit ? 'Cancel' : 'Close'}
           </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? 'Saving…' : group ? 'Save group' : 'Create group'}
-          </Button>
+          {canEdit && (
+            <Button type="submit" disabled={saving}>
+              {saving ? 'Saving…' : group ? 'Save group' : 'Create group'}
+            </Button>
+          )}
         </div>
       </form>
     </Dialog>

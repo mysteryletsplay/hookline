@@ -116,6 +116,7 @@ export function OwnList<T extends { id: number; name: string; modified_date: str
   onBrowse,
   onNew,
   onEdit,
+  readOnly = false,
 }: {
   kind: string
   items: T[]
@@ -128,6 +129,8 @@ export function OwnList<T extends { id: number; name: string; modified_date: str
   onBrowse: () => void
   onNew: () => void
   onEdit: (item: T) => void
+  /** Hides everything that creates, changes or deletes an item. */
+  readOnly?: boolean
 }) {
   const [viewing, setViewing] = useState<T | null>(null)
   const [deleting, setDeleting] = useState<T | null>(null)
@@ -154,10 +157,14 @@ export function OwnList<T extends { id: number; name: string; modified_date: str
     return (
       <EmptyState
         title={`No ${kind}s yet`}
-        text="Write your own from scratch, or take a built-in template and adapt it."
+        text={
+          readOnly
+            ? 'Nothing has been created in this organization yet.'
+            : 'Write your own from scratch, or take a built-in template and adapt it.'
+        }
         action={
           <>
-            <Button onClick={onNew}>New {kind}</Button>
+            {!readOnly && <Button onClick={onNew}>New {kind}</Button>}
             <Button variant="secondary" onClick={onBrowse}>
               Browse built-in templates
             </Button>
@@ -182,29 +189,36 @@ export function OwnList<T extends { id: number; name: string; modified_date: str
           {items.map((item) => (
             <tr key={item.id}>
               <td>
-                <button className="font-medium text-slate-100 hover:text-indigo-400" onClick={() => onEdit(item)}>
+                <button
+                  className="font-medium text-slate-100 hover:text-indigo-400"
+                  onClick={() => (readOnly ? setViewing(item) : onEdit(item))}
+                >
                   {item.name}
                 </button>
               </td>
               <td className="text-slate-400">{detail(item)}</td>
               <td className="text-slate-400">{formatDate(item.modified_date)}</td>
               <td className="text-right whitespace-nowrap">
-                <Button variant="ghost" size="sm" onClick={() => onEdit(item)}>
-                  Edit
-                </Button>
+                {!readOnly && (
+                  <Button variant="ghost" size="sm" onClick={() => onEdit(item)}>
+                    Edit
+                  </Button>
+                )}
                 <Button variant="ghost" size="sm" onClick={() => setViewing(item)}>
                   Preview
                 </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setDeleteError(null)
-                    setDeleting(item)
-                  }}
-                >
-                  Delete
-                </Button>
+                {!readOnly && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setDeleteError(null)
+                      setDeleting(item)
+                    }}
+                  >
+                    Delete
+                  </Button>
+                )}
               </td>
             </tr>
           ))}

@@ -382,6 +382,7 @@ export const usersApi = {
 
 export const ROLES: { slug: string; name: string; description: string }[] = [
   { slug: 'user', name: 'User', description: 'Runs campaigns with their own templates and groups' },
+  { slug: 'auditor', name: 'Auditor', description: 'Reads campaigns, results and reports; cannot change anything' },
   { slug: 'admin', name: 'Org Admin', description: 'Also manages the users of their organization' },
   { slug: 'super_admin', name: 'Super Admin', description: 'Manages every organization' },
 ]

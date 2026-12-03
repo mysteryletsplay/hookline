@@ -17,7 +17,7 @@ function StatCard({ label, value }: { label: string; value: string | number }) {
 }
 
 export default function Dashboard() {
-  const { user, workingOrgName } = useAuth()
+  const { user, workingOrgName, canEdit } = useAuth()
   const [analytics, setAnalytics] = useState<OrganizationAnalytics | null>(null)
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -63,9 +63,11 @@ export default function Dashboard() {
         title="Dashboard"
         description={`${workingOrgName} · signed in as ${user?.username}`}
         actions={
-          <Link to="/campaigns?new=1">
-            <Button>New campaign</Button>
-          </Link>
+          canEdit && (
+            <Link to="/campaigns?new=1">
+              <Button>New campaign</Button>
+            </Link>
+          )
         }
       />
 
