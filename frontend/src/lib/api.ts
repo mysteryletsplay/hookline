@@ -478,13 +478,15 @@ export interface LibraryTemplate {
   pretext_notes: string
   awareness_title: string
   awareness_red_flags: string[]
+  // The "this was a simulation" page an import generates for the landing page.
+  awareness_page_html?: string
 }
 
 export interface LibraryImportResult {
   success: boolean
   message: string
-  template_id: number
-  template_name: string
+  template_id?: number
+  template_name?: string
   page_id?: number
   page_name?: string
   follow_up_template_id?: number
@@ -494,5 +496,8 @@ export interface LibraryImportResult {
 export const libraryApi = {
   list: () => api.get<LibraryTemplate[]>('/library/'),
   get: (key: string) => api.get<LibraryTemplate>(`/library/${key}`),
-  import: (key: string) => api.post<LibraryImportResult>(`/library/${key}/import`),
+  // part 'email': the email and its follow-up; 'page': the landing page;
+  // omitted: everything the entry has.
+  import: (key: string, part?: 'email' | 'page') =>
+    api.post<LibraryImportResult>(`/library/${key}/import${part ? `?part=${part}` : ''}`),
 }

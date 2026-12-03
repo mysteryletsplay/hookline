@@ -201,8 +201,8 @@ function NewCampaignDialog({ onClose, onCreated }: { onClose: () => void; onCrea
 
   const missing = pre
     ? [
-        pre.templates.length === 0 && { what: 'an email template', to: '/library', label: 'Import a template' },
-        pre.pages.length === 0 && { what: 'a landing page', to: '/library', label: 'Import a template with a landing page' },
+        pre.templates.length === 0 && { what: 'an email', to: '/emails', label: 'Add or create an email' },
+        pre.pages.length === 0 && { what: 'a landing page', to: '/landing-pages', label: 'Add or create a landing page' },
         pre.groups.length === 0 && { what: 'a recipient group', to: '/recipients', label: 'Create a group' },
         pre.profiles.length === 0 && { what: 'a sending profile', to: '/settings', label: 'Add a sending profile' },
       ].filter((m) => m !== false)
@@ -253,7 +253,7 @@ function NewCampaignDialog({ onClose, onCreated }: { onClose: () => void; onCrea
       {loadError && <Alert>{loadError}</Alert>}
       {pre && missing.length > 0 && (
         <div className="space-y-4">
-          <p className="text-sm text-slate-300">A campaign is assembled from four parts. Still missing:</p>
+          <p className="text-sm text-slate-300">A campaign is assembled from four building blocks. Still missing:</p>
           <ul className="divide-y divide-slate-800 rounded-md border border-slate-800">
             {missing.map((m) => (
               <li key={m.what} className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
@@ -278,7 +278,7 @@ function NewCampaignDialog({ onClose, onCreated }: { onClose: () => void; onCrea
             />
           </Field>
           <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Email template">
+            <Field label="Email">
               <select className={inputClass} value={template} onChange={(e) => setTemplate(e.target.value)}>
                 <option value="">Choose…</option>
                 {pre.templates.map((t) => (

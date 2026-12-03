@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { pagesApi, templatesApi, type EmailTemplate, type LandingPage } from '../lib/api'
 import { errorMessage } from '../lib/useLoad'
+import { escapeHtml } from '../lib/format'
 import { Alert, Button, Checkbox, Dialog, Field, inputClass } from './ui'
 import HtmlPreview from './HtmlPreview'
 
@@ -172,20 +173,33 @@ function PreviewPane({ html, title, note }: { html: string; title: string; note:
 
 // ---- Email template ----
 
+export type TemplateSeed = Pick<EmailTemplate, 'name' | 'subject' | 'html' | 'text'>
+export type PageSeed = Pick<
+  LandingPage,
+  'name' | 'html' | 'capture_credentials' | 'capture_passwords' | 'redirect_url' | 'awareness_enabled' | 'awareness_html'
+>
+
+/**
+ * Edits `template`, or creates a new one when it is null. A new template
+ * starts from `seed` (a built-in template being customized) if given.
+ */
 export function TemplateEditor({
   template,
+  seed,
   onClose,
   onSaved,
 }: {
   template: EmailTemplate | null
+  seed?: TemplateSeed
   onClose: () => void
   onSaved: () => void
 }) {
-  const [name, setName] = useState(template?.name ?? '')
-  const [subject, setSubject] = useState(template?.subject ?? '')
+  const start = template ?? seed
+  const [name, setName] = useState(start?.name ?? '')
+  const [subject, setSubject] = useState(start?.subject ?? '')
   const [envelopeSender, setEnvelopeSender] = useState(template?.envelope_sender ?? '')
-  const [html, setHtml] = useState(template ? template.html : EMAIL_STARTER)
-  const [text, setText] = useState(template?.text ?? '')
+  const [html, setHtml] = useState(start ? start.html : EMAIL_STARTER)
+  const [text, setText] = useState(start?.text ?? '')
   const [pane, setPane] = useState<'html' | 'text'>('html')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -230,7 +244,7 @@ export function TemplateEditor({
 
   return (
     <EditorShell
-      title={template ? `Edit ${template.name}` : 'New email template'}
+      title={template ? `Edit ${template.name}` : seed ? 'New email from template' : 'New email'}
       onClose={onClose}
       onSubmit={handleSubmit}
       saving={saving}
@@ -285,22 +299,26 @@ export function TemplateEditor({
 
 // ---- Landing page ----
 
+/** Like TemplateEditor, for landing pages. */
 export function PageEditor({
   page,
+  seed,
   onClose,
   onSaved,
 }: {
   page: LandingPage | null
+  seed?: PageSeed
   onClose: () => void
   onSaved: () => void
 }) {
-  const [name, setName] = useState(page?.name ?? '')
-  const [html, setHtml] = useState(page ? page.html : PAGE_STARTER)
-  const [capture, setCapture] = useState(page?.capture_credentials ?? true)
-  const [capturePasswords, setCapturePasswords] = useState(page?.capture_passwords ?? false)
-  const [redirect, setRedirect] = useState(page?.redirect_url ?? '')
-  const [awareness, setAwareness] = useState(page?.awareness_enabled ?? false)
-  const [awarenessHtml, setAwarenessHtml] = useState(page?.awareness_html ?? '')
+  const start = page ?? seed
+  const [name, setName] = useState(start?.name ?? '')
+  const [html, setHtml] = useState(start ? start.html : PAGE_STARTER)
+  const [capture, setCapture] = useState(start?.capture_credentials ?? true)
+  const [capturePasswords, setCapturePasswords] = useState(start?.capture_passwords ?? false)
+  const [redirect, setRedirect] = useState(start?.redirect_url ?? '')
+  const [awareness, setAwareness] = useState(start?.awareness_enabled ?? false)
+  const [awarenessHtml, setAwarenessHtml] = useState(start?.awareness_html ?? '')
   const [pane, setPane] = useState<'page' | 'awareness'>('page')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -338,7 +356,7 @@ export function PageEditor({
 
   return (
     <EditorShell
-      title={page ? `Edit ${page.name}` : 'New landing page'}
+      title={page ? `Edit ${page.name}` : seed ? 'New landing page from template' : 'New landing page'}
       onClose={onClose}
       onSubmit={handleSubmit}
       saving={saving}
@@ -404,8 +422,4 @@ export function PageEditor({
       }
     />
   )
-}
-
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }

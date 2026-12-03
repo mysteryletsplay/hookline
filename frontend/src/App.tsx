@@ -1,5 +1,5 @@
 import { lazy } from 'react'
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import { RequireAuth, RequireOrgAdmin, RequireSuperAdmin } from './components/ProtectedRoute'
 import Layout from './components/Layout'
@@ -10,7 +10,8 @@ import Login from './pages/Login'
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Campaigns = lazy(() => import('./pages/Campaigns'))
 const CampaignDetail = lazy(() => import('./pages/CampaignDetail'))
-const Library = lazy(() => import('./pages/Library'))
+const Emails = lazy(() => import('./pages/Emails'))
+const LandingPages = lazy(() => import('./pages/LandingPages'))
 const Recipients = lazy(() => import('./pages/Recipients'))
 const Settings = lazy(() => import('./pages/Settings'))
 const Guide = lazy(() => import('./pages/Guide'))
@@ -36,7 +37,10 @@ export default function App() {
             <Route path="campaigns" element={<Campaigns />} />
             <Route path="campaigns/:id" element={<CampaignDetail />} />
             <Route path="recipients" element={<Recipients />} />
-            <Route path="library" element={<Library />} />
+            <Route path="emails" element={<Emails />} />
+            <Route path="landing-pages" element={<LandingPages />} />
+            {/* The former combined page. */}
+            <Route path="library" element={<Navigate to="/emails" replace />} />
             <Route path="settings" element={<Settings />} />
             <Route path="docs/guide" element={<Guide />} />
             <Route path="docs/api" element={<ApiDocs />} />
