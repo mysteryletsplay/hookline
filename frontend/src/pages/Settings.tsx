@@ -31,9 +31,10 @@ import {
 } from '../components/ui'
 import { formatDate } from '../lib/format'
 import { TagChips, TagFilter, TagInput } from '../components/tags'
+import { SecuritySettings } from '../components/SecuritySettings'
 import { filterByTags, useTags } from '../lib/tags'
 
-type TabId = 'sending' | 'mailbox' | 'tags' | 'webhooks' | 'account'
+type TabId = 'sending' | 'mailbox' | 'tags' | 'webhooks' | 'security' | 'account'
 
 export default function Settings() {
   const { isSuperAdmin, canEdit } = useAuth()
@@ -45,6 +46,7 @@ export default function Settings() {
     { id: 'tags', label: 'Tags' },
     // Webhooks receive the events of every organization.
     ...(isSuperAdmin ? [{ id: 'webhooks' as const, label: 'Webhooks' }] : []),
+    { id: 'security', label: 'Security' },
     { id: 'account', label: 'Account' },
   ]
   const requested = params.get('tab') as TabId | null
@@ -58,6 +60,7 @@ export default function Settings() {
       {tab === 'mailbox' && canEdit && <ReportingMailbox />}
       {tab === 'tags' && <TagSettings />}
       {tab === 'webhooks' && isSuperAdmin && <Webhooks />}
+      {tab === 'security' && <SecuritySettings />}
       {tab === 'account' && <Account />}
     </div>
   )
@@ -1072,8 +1075,11 @@ function Account() {
         <h2 className="pt-2 font-medium text-slate-100">API key</h2>
         <p className="text-sm text-slate-400">
           Scripts sign in to the HookLine API with this key. Resetting it issues a new one; the old key stops working at
-          once.
+          once. An API key works without a security key, so keep it as safe as a password.
         </p>
+        {user.organization?.api_keys_disabled && (
+          <Alert kind="info">API keys are switched off for your organization. The key is not accepted.</Alert>
+        )}
         {apiKey && (
           <div className="rounded-md border border-slate-700 bg-slate-950 p-3">
             <p className="mb-1 text-xs text-slate-500">New API key</p>
