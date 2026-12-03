@@ -360,6 +360,15 @@ func TestUserCannotClearOwnAccountFlags(t *testing.T) {
 	// Unchanged flags are still a valid self-service update.
 	keep := userRequest{Username: member.Username, Role: models.RoleUser, PasswordChangeRequired: true}
 	expectStatus(t, call(t, testCtx, http.MethodPut, url, member.ApiKey, keep), http.StatusOK)
+
+	// Choosing a new password is what the flag demands, so it clears it.
+	change := userRequest{Username: member.Username, Role: models.RoleUser, Password: "a-new-long-password-1"}
+	expectStatus(t, call(t, testCtx, http.MethodPut, url, member.ApiKey, change), http.StatusOK)
+	if got, _ = models.GetUser(member.Id); got.PasswordChangeRequired {
+		t.Fatal("a new password did not clear the forced password change")
+	}
+	// An admin of the organization can set and clear the flag at will.
+	expectStatus(t, call(t, testCtx, http.MethodPut, url, testCtx.apiKey, keep), http.StatusOK)
 	expectStatus(t, call(t, testCtx, http.MethodPut, url, testCtx.apiKey, clear), http.StatusOK)
 }
 

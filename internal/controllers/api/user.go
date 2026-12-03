@@ -257,9 +257,14 @@ func (as *Server) User(w http.ResponseWriter, r *http.Request) {
 		}
 		// The same goes for the lock and the forced password change: without
 		// this, a user could clear either flag on their own record with
-		// their API key. Ported from Gophish-NG.
-		if !hasSystem && (ur.AccountLocked != existingUser.AccountLocked ||
-			ur.PasswordChangeRequired != existingUser.PasswordChangeRequired) {
+		// their API key. Ported from Gophish-NG, with one difference:
+		// setting a new password is what the forced change asks for, so
+		// that request may clear the flag.
+		changesPasswordFlag := ur.PasswordChangeRequired != existingUser.PasswordChangeRequired
+		if changesPasswordFlag && !ur.PasswordChangeRequired && ur.Password != "" {
+			changesPasswordFlag = false
+		}
+		if !hasSystem && (ur.AccountLocked != existingUser.AccountLocked || changesPasswordFlag) {
 			JSONResponse(w, models.Response{Success: false, Message: ErrInsufficientPermission.Error()}, http.StatusBadRequest)
 			return
 		}
