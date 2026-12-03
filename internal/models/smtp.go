@@ -45,6 +45,31 @@ type SMTP struct {
 	IgnoreCertErrors bool      `json:"ignore_cert_errors"`
 	Headers          []Header  `json:"headers" gorm:"-"`
 	ModifiedDate     time.Time `json:"modified_date"`
+	// SendRate is the most emails per second a campaign sends through this
+	// profile. 0 means no limit.
+	SendRate int `json:"send_rate"`
+	// CC is a comma-separated list of addresses that receive a copy of
+	// every email sent through this profile. Empty means none.
+	CC string `json:"cc"`
+}
+
+// ErrInvalidSendRate indicates that a negative send rate was provided
+var ErrInvalidSendRate = errors.New("The send rate cannot be negative")
+
+// ErrInvalidCCAddress is thrown when the CC field holds something that is
+// not an email address
+var ErrInvalidCCAddress = errors.New("Invalid CC address: not an email address")
+
+// CCAddresses splits the comma-separated CC field into its trimmed
+// addresses, skipping empty entries.
+func (s *SMTP) CCAddresses() []string {
+	addrs := []string{}
+	for _, addr := range strings.Split(s.CC, ",") {
+		if addr = strings.TrimSpace(addr); addr != "" {
+			addrs = append(addrs, addr)
+		}
+	}
+	return addrs
 }
 
 // Header contains the fields and methods for a sending profile to have
@@ -85,6 +110,13 @@ func (s *SMTP) Validate() error {
 		return ErrHostNotSpecified
 	case !validateFromAddress(s.FromAddress):
 		return ErrInvalidFromAddress
+	case s.SendRate < 0:
+		return ErrInvalidSendRate
+	}
+	for _, cc := range s.CCAddresses() {
+		if _, err := mail.ParseAddress(cc); err != nil {
+			return ErrInvalidCCAddress
+		}
 	}
 	_, err := mail.ParseAddress(s.FromAddress)
 	if err != nil {

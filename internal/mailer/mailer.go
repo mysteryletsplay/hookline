@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/hookline/hookline/internal/safe"
+	"golang.org/x/time/rate"
 	"io"
 	"net/textproto"
 
@@ -57,6 +58,9 @@ type Mail interface {
 	Generate(msg *gomail.Message) error
 	GetDialer() (Dialer, error)
 	GetSmtpFrom() (string, error)
+	// GetSendRate returns the most emails per second to send through the
+	// mail's sending profile; 0 means no limit.
+	GetSendRate() int
 }
 
 // MailWorker is the worker that receives slices of emails
@@ -159,12 +163,29 @@ func sendMail(ctx context.Context, dialer Dialer, ms []Mail) {
 		return
 	}
 	defer sender.Close()
+
+	// Every mail of a batch belongs to the same campaign (see
+	// worker.processCampaigns), so they share one sending profile and one
+	// send rate. Ported from Gophish-NG.
+	var limiter *rate.Limiter
+	if len(ms) > 0 {
+		if sendRate := ms[0].GetSendRate(); sendRate > 0 {
+			limiter = rate.NewLimiter(rate.Limit(sendRate), 1)
+		}
+	}
+
 	message := gomail.NewMessage()
 	for i, m := range ms {
 		select {
 		case <-ctx.Done():
 			return
 		default:
+		}
+		if limiter != nil {
+			// Only fails when ctx is cancelled while waiting.
+			if err := limiter.Wait(ctx); err != nil {
+				return
+			}
 		}
 		message.Reset()
 		err = m.Generate(message)

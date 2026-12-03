@@ -8,6 +8,7 @@ import (
 	"net/textproto"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func generateMessages(dialer Dialer) []Mail {
@@ -309,5 +310,39 @@ func TestMailWorkerSkipsEmptyBatch(t *testing.T) {
 	}
 	if received != len(messages) {
 		t.Fatalf("Unexpected number of messages received. Expected %d Got %d", len(messages), received)
+	}
+}
+
+// A send rate of 2 per second lets the first mail through at once and
+// spaces the following ones half a second apart.
+func TestSendRateLimitsDelivery(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	dialer := newMockDialer()
+	sender := newMockSender()
+	dialer.setDial(func() (Sender, error) { return sender, nil })
+
+	send := func(rate int) time.Duration {
+		sender.messageChan = make(chan *mockMessage, 3)
+		ms := []Mail{}
+		for i := 0; i < 3; i++ {
+			m := newMockMessage("from@example.com", []string{"to@example.com"}, bytes.NewBufferString("test"))
+			m.sendRate = rate
+			ms = append(ms, m)
+		}
+		start := time.Now()
+		sendMail(ctx, dialer, ms)
+		for _, m := range ms {
+			if !m.(*mockMessage).finished {
+				t.Fatal("a message was not sent")
+			}
+		}
+		return time.Since(start)
+	}
+	if took := send(0); took > 400*time.Millisecond {
+		t.Fatalf("unlimited sending took %s", took)
+	}
+	if took := send(2); took < 900*time.Millisecond {
+		t.Fatalf("3 mails at 2 per second took only %s", took)
 	}
 }
