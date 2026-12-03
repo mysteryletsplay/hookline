@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"github.com/hookline/hookline/internal/audit"
 	"github.com/hookline/hookline/internal/safe"
 	"time"
 
@@ -113,7 +114,35 @@ func (w *DefaultWorker) Start() {
 		safe.Do("campaign processing", func() { err = w.processCampaigns(t) })
 		if err != nil {
 			log.Error(err)
+		}
+		safe.Do("campaign auto-completion", func() { w.autoCompleteCampaigns(t) })
+	}
+}
+
+// autoCompleteCampaigns completes the campaigns whose waiting period (see
+// models.GetCampaignsToAutoComplete) has passed. Ported from Gophish-NG.
+func (w *DefaultWorker) autoCompleteCampaigns(t time.Time) {
+	cs, err := models.GetCampaignsToAutoComplete(t.UTC())
+	if err != nil {
+		log.Error(err)
+		return
+	}
+	for _, c := range cs {
+		log.WithFields(logrus.Fields{
+			"campaign_id": c.Id,
+		}).Info("Completing campaign automatically")
+		// Completed inside the campaign's own organization.
+		if err := models.CompleteCampaign(c.Id, c.OrganizationId); err != nil {
+			log.Error(err)
 			continue
+		}
+		details := map[string]any{"automatic": true, "after_days": c.AutoCompleteAfterDays}
+		target := &audit.Target{Type: "campaign", ID: c.Id, Name: c.Name}
+		audit.Record(audit.Event{Event: audit.EventCampaignCompleted, Outcome: audit.OutcomeSuccess,
+			OrganizationID: c.OrganizationId, Target: target, Details: details})
+		if c.ScrubOnComplete {
+			audit.Record(audit.Event{Event: audit.EventCampaignScrubbed, Outcome: audit.OutcomeSuccess,
+				OrganizationID: c.OrganizationId, Target: target, Details: details})
 		}
 	}
 }

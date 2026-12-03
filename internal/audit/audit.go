@@ -53,6 +53,8 @@ const (
 	EventCampaignCompleted = "campaign_completed"
 	EventCampaignDeleted   = "campaign_deleted"
 	EventCampaignExported  = "campaign_exported"
+	// EventCampaignScrubbed: the personal data of a campaign was removed.
+	EventCampaignScrubbed = "campaign_scrubbed"
 )
 
 // Outcome values.

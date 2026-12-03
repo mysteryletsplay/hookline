@@ -130,12 +130,17 @@ type RiskSummary struct {
 // OrganizationAnalytics is the awareness picture of one organization across
 // all its campaigns.
 type OrganizationAnalytics struct {
-	Campaigns  int64           `json:"campaigns"`
-	People     int             `json:"people"`
-	Outcomes   OutcomeCounts   `json:"outcomes"`
-	Risk       RiskSummary     `json:"risk"`
-	Positions  []PositionRisk  `json:"positions"`
-	Recipients []RecipientRisk `json:"recipients"`
+	Campaigns int64 `json:"campaigns"`
+	// AnonymizedCampaigns is how many of them had their personal data
+	// removed. Their results count towards Outcomes and Positions, but
+	// not towards People, Risk or Recipients: nobody can be told apart
+	// in them any more.
+	AnonymizedCampaigns int64           `json:"anonymized_campaigns"`
+	People              int             `json:"people"`
+	Outcomes            OutcomeCounts   `json:"outcomes"`
+	Risk                RiskSummary     `json:"risk"`
+	Positions           []PositionRisk  `json:"positions"`
+	Recipients          []RecipientRisk `json:"recipients"`
 	// NextRetest is the earliest suggested date for the next simulation
 	// over everyone tested so far; nil when nobody was tested yet.
 	NextRetest *time.Time `json:"next_retest"`
@@ -150,6 +155,8 @@ type analyticsRow struct {
 	Reported   bool
 	SendDate   time.Time
 	LaunchDate time.Time
+	// ScrubbedDate is set for a result of an anonymized campaign.
+	ScrubbedDate *time.Time
 }
 
 // when is the moment a result counts for: the day its email went out, or
@@ -170,9 +177,14 @@ func GetOrganizationAnalytics(oid int64) (OrganizationAnalytics, error) {
 		log.Error(err)
 		return out, err
 	}
+	if err := db.Table("campaigns").Where("organization_id = ? AND scrubbed_date IS NOT NULL", oid).
+		Count(&out.AnonymizedCampaigns).Error; err != nil {
+		log.Error(err)
+		return out, err
+	}
 	rows := []analyticsRow{}
 	err := db.Table("results").
-		Select("results.email, results.first_name, results.last_name, results.position, results.status, results.reported, results.send_date, campaigns.launch_date").
+		Select("results.email, results.first_name, results.last_name, results.position, results.status, results.reported, results.send_date, campaigns.launch_date, campaigns.scrubbed_date").
 		Joins("JOIN campaigns ON campaigns.id = results.campaign_id").
 		Where("campaigns.organization_id = ?", oid).
 		Order("results.send_date asc, results.id asc").
@@ -189,6 +201,11 @@ func GetOrganizationAnalytics(oid int64) (OrganizationAnalytics, error) {
 		one.add(row.Status, row.Reported)
 		out.Outcomes.add(row.Status, row.Reported)
 		if one.Delivered == 0 {
+			continue
+		}
+		// An anonymized campaign only counts in the totals above and in
+		// the per-position figures below.
+		if row.ScrubbedDate != nil {
 			continue
 		}
 		key := strings.ToLower(strings.TrimSpace(row.Email))
