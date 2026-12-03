@@ -236,7 +236,8 @@ func (as *Server) CampaignPositionStats(w http.ResponseWriter, r *http.Request) 
 // campaignReportData fetches everything CampaignExportPDF/CampaignExportExcel
 // need, scoped to the requesting user, or responds with an error and
 // returns ok=false if the campaign isn't found or can't be read.
-func (as *Server) campaignReportData(w http.ResponseWriter, r *http.Request, id int64) (models.CampaignSummary, models.CampaignResults, []models.PositionStats, bool) {
+func (as *Server) campaignReportData(w http.ResponseWriter, r *http.Request, id int64) (models.CampaignSummary, models.CampaignResults, []models.PositionStats, report.PhishScale, bool) {
+	scale := report.PhishScale{}
 	oid := campaignScope(r)
 	summary, err := models.GetCampaignSummary(id, oid)
 	if err != nil {
@@ -246,21 +247,33 @@ func (as *Server) campaignReportData(w http.ResponseWriter, r *http.Request, id 
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 		}
 		log.Error(err)
-		return summary, models.CampaignResults{}, nil, false
+		return summary, models.CampaignResults{}, nil, scale, false
 	}
 	results, err := models.GetCampaignResults(id, oid)
 	if err != nil {
 		JSONResponse(w, models.Response{Success: false, Message: "Campaign not found"}, http.StatusNotFound)
 		log.Error(err)
-		return summary, results, nil, false
+		return summary, results, nil, scale, false
 	}
 	positions, err := models.GetCampaignStatsByPosition(id, oid)
 	if err != nil {
 		JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 		log.Error(err)
-		return summary, results, nil, false
+		return summary, results, nil, scale, false
 	}
-	return summary, results, positions, true
+	// The rating and the trend are an addition to the report: without
+	// them it is still worth having, so a failure here is only logged.
+	if rating, err := models.GetPhishScale(id, oid); err == nil {
+		scale.Rating = rating
+	} else {
+		log.Error(err)
+	}
+	if trend, err := models.GetPhishScaleTrend(oid); err == nil {
+		scale.Trend = trend
+	} else {
+		log.Error(err)
+	}
+	return summary, results, positions, scale, true
 }
 
 // CampaignExportPDF returns a PDF report of the campaign's results and
@@ -271,11 +284,11 @@ func (as *Server) CampaignExportPDF(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" {
 		return
 	}
-	summary, results, positions, ok := as.campaignReportData(w, r, id)
+	summary, results, positions, scale, ok := as.campaignReportData(w, r, id)
 	if !ok {
 		return
 	}
-	data, err := report.CampaignPDF(summary, results, positions)
+	data, err := report.CampaignPDF(summary, results, positions, scale)
 	if err != nil {
 		log.Error(err)
 		JSONResponse(w, models.Response{Success: false, Message: "Error generating PDF report"}, http.StatusInternalServerError)
@@ -295,11 +308,11 @@ func (as *Server) CampaignExportExcel(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" {
 		return
 	}
-	summary, results, positions, ok := as.campaignReportData(w, r, id)
+	summary, results, positions, scale, ok := as.campaignReportData(w, r, id)
 	if !ok {
 		return
 	}
-	data, err := report.CampaignExcel(summary, results, positions)
+	data, err := report.CampaignExcel(summary, results, positions, scale)
 	if err != nil {
 		log.Error(err)
 		JSONResponse(w, models.Response{Success: false, Message: "Error generating Excel report"}, http.StatusInternalServerError)
