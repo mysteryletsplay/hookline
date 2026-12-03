@@ -1,6 +1,7 @@
 package api
 
 import (
+	"github.com/hookline/hookline/internal/audit"
 	"net/http"
 
 	"github.com/hookline/hookline/internal/auth"
@@ -18,6 +19,7 @@ func (as *Server) Reset(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			http.Error(w, "Error setting API Key", http.StatusInternalServerError)
 		} else {
+			recordIn(r, u.OrganizationId, audit.EventAPIKeyReset, userTarget(u), nil)
 			JSONResponse(w, models.Response{Success: true, Message: "API Key successfully reset!", Data: u.ApiKey}, http.StatusOK)
 		}
 	}

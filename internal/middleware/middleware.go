@@ -3,9 +3,11 @@ package middleware
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/hookline/hookline/internal/audit"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/gorilla/csrf"
 	ctx "github.com/hookline/hookline/internal/context"
@@ -115,6 +117,7 @@ func RequireAPIKey(handler http.Handler) http.Handler {
 			JSONError(w, status, msg)
 			return
 		}
+		recordOrganizationSwitch(r, u, orgID)
 		r = ctx.Set(r, "user", u)
 		r = ctx.Set(r, "user_id", u.Id)
 		r = ctx.Set(r, "organization_id", orgID)
@@ -160,6 +163,39 @@ func activeOrganization(r *http.Request, u models.User) (int64, int, string) {
 	return id, 0, ""
 }
 
+// lastOrganization remembers which organization each account worked in on
+// its previous request, so that a Super Admin moving to another one is
+// written to the audit log once and not on every request.
+var lastOrganization = struct {
+	sync.Mutex
+	byUser map[int64]int64
+}{byUser: map[int64]int64{}}
+
+// recordOrganizationSwitch writes an audit entry when the caller works in
+// a different organization than on their previous request. Only a Super
+// Admin can leave their own organization, so nobody else produces one.
+func recordOrganizationSwitch(r *http.Request, u models.User, orgID int64) {
+	lastOrganization.Lock()
+	previous, seen := lastOrganization.byUser[u.Id]
+	if !seen {
+		previous = u.OrganizationId
+	}
+	lastOrganization.byUser[u.Id] = orgID
+	lastOrganization.Unlock()
+	if previous == orgID {
+		return
+	}
+	audit.Record(audit.Event{
+		Event:          audit.EventOrganizationSwitched,
+		Outcome:        audit.OutcomeSuccess,
+		OrganizationID: orgID,
+		Actor:          &audit.Actor{ID: u.Id, Username: u.Username, Role: u.Role.Slug},
+		Target:         &audit.Target{Type: "organization", ID: orgID},
+		SourceIP:       audit.SourceIP(r),
+		Details:        map[string]any{"from": previous, "to": orgID},
+	})
+}
+
 func RequireLogin(handler http.Handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if u := ctx.Get(r, "user"); u != nil {
@@ -195,13 +231,27 @@ func EnforceViewOnly(next http.Handler) http.Handler {
 				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 				return
 			}
-			if !access {
+			if !access && !isSelfService(r, user) {
 				http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 				return
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// isSelfService reports whether a request only maintains the caller's own
+// login: changing their password or resetting their API key. A read-only
+// account (the auditor role) must still be able to do both. The user
+// handler itself keeps such an account from changing its role or flags.
+func isSelfService(r *http.Request, u models.User) bool {
+	switch {
+	case r.Method == http.MethodPut && r.URL.Path == fmt.Sprintf("/api/users/%d", u.Id):
+		return true
+	case r.Method == http.MethodPost && r.URL.Path == "/api/reset":
+		return true
+	}
+	return false
 }
 
 // RequirePermission checks to see if the user has the requested permission

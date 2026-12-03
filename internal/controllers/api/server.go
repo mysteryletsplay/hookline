@@ -71,7 +71,9 @@ func (as *Server) registerRoutes() {
 	router.HandleFunc("/campaigns/{id:[0-9]+}", as.Campaign)
 	router.HandleFunc("/campaigns/{id:[0-9]+}/results", as.CampaignResults)
 	router.HandleFunc("/campaigns/{id:[0-9]+}/summary", as.CampaignSummary)
-	router.HandleFunc("/campaigns/{id:[0-9]+}/complete", as.CampaignComplete)
+	// Completing a campaign is a GET for historical reasons, so the global
+	// read-only check does not cover it.
+	router.HandleFunc("/campaigns/{id:[0-9]+}/complete", mid.Use(as.CampaignComplete, mid.RequirePermission(models.PermissionModifyObjects)))
 	router.HandleFunc("/campaigns/{id:[0-9]+}/positions", as.CampaignPositionStats)
 	router.HandleFunc("/campaigns/{id:[0-9]+}/export.pdf", as.CampaignExportPDF)
 	router.HandleFunc("/campaigns/{id:[0-9]+}/export.xlsx", as.CampaignExportExcel)
