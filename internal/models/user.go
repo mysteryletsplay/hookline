@@ -3,8 +3,6 @@ package models
 import (
 	"errors"
 	"time"
-
-	log "github.com/hookline/hookline/internal/logger"
 )
 
 // ErrModifyingOnlyAdmin occurs when there is an attempt to modify the only
@@ -150,66 +148,8 @@ func DeleteUser(id int64) error {
 			return err
 		}
 	}
-	campaigns, err := GetCampaigns(id)
-	if err != nil {
-		return err
-	}
-	// Delete the campaigns
-	log.Infof("Deleting campaigns for user ID %d", id)
-	for _, campaign := range campaigns {
-		err = DeleteCampaign(campaign.Id)
-		if err != nil {
-			return err
-		}
-	}
-	log.Infof("Deleting pages for user ID %d", id)
-	// Delete the landing pages
-	pages, err := GetPages(id)
-	if err != nil {
-		return err
-	}
-	for _, page := range pages {
-		err = DeletePage(page.Id, id)
-		if err != nil {
-			return err
-		}
-	}
-	// Delete the templates
-	log.Infof("Deleting templates for user ID %d", id)
-	templates, err := GetTemplates(id)
-	if err != nil {
-		return err
-	}
-	for _, template := range templates {
-		err = DeleteTemplate(template.Id, id)
-		if err != nil {
-			return err
-		}
-	}
-	// Delete the groups
-	log.Infof("Deleting groups for user ID %d", id)
-	groups, err := GetGroups(id)
-	if err != nil {
-		return err
-	}
-	for _, group := range groups {
-		err = DeleteGroup(&group)
-		if err != nil {
-			return err
-		}
-	}
-	// Delete the sending profiles
-	log.Infof("Deleting sending profiles for user ID %d", id)
-	profiles, err := GetSMTPs(id)
-	if err != nil {
-		return err
-	}
-	for _, profile := range profiles {
-		err = DeleteSMTP(profile.Id, id)
-		if err != nil {
-			return err
-		}
-	}
+	// The campaigns, groups, templates, landing pages and sending profiles
+	// this user created belong to their organization and stay with it.
 	// Finally, delete the user
 	err = db.Where("id=?", id).Delete(&User{}).Error
 	return err

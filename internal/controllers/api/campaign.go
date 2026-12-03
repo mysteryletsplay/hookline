@@ -14,25 +14,11 @@ import (
 	"github.com/jinzhu/gorm"
 )
 
-// campaignScope returns the user id a single campaign has to be loaded as.
-//
-// Campaigns are stored per user. A plain user can only reach their own. An
-// Org Admin or Super Admin can also reach the campaigns of the other
-// members of their organization, matching what the campaign list and the
-// summary dashboard show them. For those the owner's id is returned;
-// everything else resolves to the caller's own id, so a campaign outside the
-// caller's organization is simply not found.
-func campaignScope(r *http.Request, id int64) int64 {
-	currentUser := ctx.Get(r, "user").(models.User)
-	hasSystem, err := currentUser.HasPermission(models.PermissionModifySystem)
-	if err != nil || !hasSystem {
-		return currentUser.Id
-	}
-	owner, err := models.GetCampaignOwner(id)
-	if err != nil || owner.OrganizationId != currentUser.OrganizationId {
-		return currentUser.Id
-	}
-	return owner.Id
+// campaignScope returns the organization whose campaigns the request may
+// see: the organization the caller works in. A campaign that belongs to a
+// different organization is simply not found.
+func campaignScope(r *http.Request) int64 {
+	return ctx.Get(r, "organization_id").(int64)
 }
 
 // withoutSMTPSecret blanks the sending profile's password in a campaign
@@ -47,25 +33,12 @@ func withoutSMTPSecret(c models.Campaign) models.Campaign {
 // Campaigns returns a list of campaigns if requested via GET.
 // If requested via POST, APICampaigns creates a new campaign and returns a reference to it.
 //
-// The scope of the GET listing depends on the caller's role: a plain user
-// sees only their own campaigns (unchanged from upstream GoPhish); an Org
-// Admin or Super Admin sees every campaign belonging to any user within
-// their organization (Super Admin: their own organization — use the
-// Organizations API to inspect others').
+// Campaigns belong to an organization: the listing holds every campaign of
+// the organization the caller works in (see mid.OrganizationHeader).
 func (as *Server) Campaigns(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == "GET":
-		currentUser := ctx.Get(r, "user").(models.User)
-		hasSystem, err := currentUser.HasPermission(models.PermissionModifySystem)
-		if err != nil {
-			log.Error(err)
-		}
-		var cs []models.Campaign
-		if hasSystem {
-			cs, err = models.GetCampaignsByOrganization(currentUser.OrganizationId)
-		} else {
-			cs, err = models.GetCampaigns(currentUser.Id)
-		}
+		cs, err := models.GetCampaigns(campaignScope(r))
 		if err != nil {
 			log.Error(err)
 		}
@@ -82,6 +55,7 @@ func (as *Server) Campaigns(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: "Invalid JSON structure"}, http.StatusBadRequest)
 			return
 		}
+		c.OrganizationId = campaignScope(r)
 		err = models.PostCampaign(&c, ctx.Get(r, "user_id").(int64))
 		if err != nil {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusBadRequest)
@@ -96,24 +70,12 @@ func (as *Server) Campaigns(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// CampaignsSummary returns the summary for the current user's campaigns.
-// Like Campaigns, an Org Admin or Super Admin instead sees the summary
-// across every campaign in their organization, so the reporting dashboard
-// matches the scope of the campaign list.
+// CampaignsSummary returns the summary of every campaign of the
+// organization the caller works in.
 func (as *Server) CampaignsSummary(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == "GET":
-		currentUser := ctx.Get(r, "user").(models.User)
-		hasSystem, err := currentUser.HasPermission(models.PermissionModifySystem)
-		if err != nil {
-			log.Error(err)
-		}
-		var cs models.CampaignSummaries
-		if hasSystem {
-			cs, err = models.GetCampaignSummariesByOrganization(currentUser.OrganizationId)
-		} else {
-			cs, err = models.GetCampaignSummaries(currentUser.Id)
-		}
+		cs, err := models.GetCampaignSummaries(campaignScope(r))
 		if err != nil {
 			log.Error(err)
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
@@ -128,7 +90,7 @@ func (as *Server) CampaignsSummary(w http.ResponseWriter, r *http.Request) {
 func (as *Server) Campaign(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	id, _ := strconv.ParseInt(vars["id"], 0, 64)
-	c, err := models.GetCampaign(id, campaignScope(r, id))
+	c, err := models.GetCampaign(id, campaignScope(r))
 	if err != nil {
 		log.Error(err)
 		JSONResponse(w, models.Response{Success: false, Message: "Campaign not found"}, http.StatusNotFound)
@@ -152,7 +114,7 @@ func (as *Server) Campaign(w http.ResponseWriter, r *http.Request) {
 func (as *Server) CampaignResults(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	id, _ := strconv.ParseInt(vars["id"], 0, 64)
-	cr, err := models.GetCampaignResults(id, campaignScope(r, id))
+	cr, err := models.GetCampaignResults(id, campaignScope(r))
 	if err != nil {
 		log.Error(err)
 		JSONResponse(w, models.Response{Success: false, Message: "Campaign not found"}, http.StatusNotFound)
@@ -170,7 +132,7 @@ func (as *Server) CampaignSummary(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(vars["id"], 0, 64)
 	switch {
 	case r.Method == "GET":
-		cs, err := models.GetCampaignSummary(id, campaignScope(r, id))
+		cs, err := models.GetCampaignSummary(id, campaignScope(r))
 		if err != nil {
 			if err == gorm.ErrRecordNotFound {
 				JSONResponse(w, models.Response{Success: false, Message: "Campaign not found"}, http.StatusNotFound)
@@ -191,7 +153,7 @@ func (as *Server) CampaignComplete(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(vars["id"], 0, 64)
 	switch {
 	case r.Method == "GET":
-		err := models.CompleteCampaign(id, campaignScope(r, id))
+		err := models.CompleteCampaign(id, campaignScope(r))
 		if err != nil {
 			JSONResponse(w, models.Response{Success: false, Message: "Error completing campaign"}, http.StatusInternalServerError)
 			return
@@ -207,7 +169,7 @@ func (as *Server) CampaignPositionStats(w http.ResponseWriter, r *http.Request) 
 	id, _ := strconv.ParseInt(vars["id"], 0, 64)
 	switch {
 	case r.Method == "GET":
-		ps, err := models.GetCampaignStatsByPosition(id, campaignScope(r, id))
+		ps, err := models.GetCampaignStatsByPosition(id, campaignScope(r))
 		if err != nil {
 			if err == gorm.ErrRecordNotFound {
 				JSONResponse(w, models.Response{Success: false, Message: "Campaign not found"}, http.StatusNotFound)
@@ -225,8 +187,8 @@ func (as *Server) CampaignPositionStats(w http.ResponseWriter, r *http.Request) 
 // need, scoped to the requesting user, or responds with an error and
 // returns ok=false if the campaign isn't found or can't be read.
 func (as *Server) campaignReportData(w http.ResponseWriter, r *http.Request, id int64) (models.CampaignSummary, models.CampaignResults, []models.PositionStats, bool) {
-	uid := campaignScope(r, id)
-	summary, err := models.GetCampaignSummary(id, uid)
+	oid := campaignScope(r)
+	summary, err := models.GetCampaignSummary(id, oid)
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			JSONResponse(w, models.Response{Success: false, Message: "Campaign not found"}, http.StatusNotFound)
@@ -236,13 +198,13 @@ func (as *Server) campaignReportData(w http.ResponseWriter, r *http.Request, id 
 		log.Error(err)
 		return summary, models.CampaignResults{}, nil, false
 	}
-	results, err := models.GetCampaignResults(id, uid)
+	results, err := models.GetCampaignResults(id, oid)
 	if err != nil {
 		JSONResponse(w, models.Response{Success: false, Message: "Campaign not found"}, http.StatusNotFound)
 		log.Error(err)
 		return summary, results, nil, false
 	}
-	positions, err := models.GetCampaignStatsByPosition(id, uid)
+	positions, err := models.GetCampaignStatsByPosition(id, oid)
 	if err != nil {
 		JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 		log.Error(err)
@@ -308,7 +270,7 @@ func (as *Server) RecipientHistory(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: "email is required"}, http.StatusBadRequest)
 			return
 		}
-		history, err := models.GetRecipientHistory(email, ctx.Get(r, "user_id").(int64))
+		history, err := models.GetRecipientHistory(email, campaignScope(r))
 		if err != nil {
 			log.Error(err)
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
@@ -316,4 +278,21 @@ func (as *Server) RecipientHistory(w http.ResponseWriter, r *http.Request) {
 		}
 		JSONResponse(w, history, http.StatusOK)
 	}
+}
+
+// Analytics returns the awareness picture of the organization the caller
+// works in across all its campaigns: outcome totals, the breakdown by
+// position, and each recipient's record with a suggested follow-up.
+func (as *Server) Analytics(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "GET" {
+		JSONResponse(w, models.Response{Success: false, Message: "Method not allowed"}, http.StatusMethodNotAllowed)
+		return
+	}
+	a, err := models.GetOrganizationAnalytics(campaignScope(r))
+	if err != nil {
+		log.Error(err)
+		JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
+		return
+	}
+	JSONResponse(w, a, http.StatusOK)
 }

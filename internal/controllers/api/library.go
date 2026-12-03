@@ -109,21 +109,23 @@ func (as *Server) LibraryImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uid := ctx.Get(r, "user_id").(int64)
+	oid := ctx.Get(r, "organization_id").(int64)
 
 	resp := libraryImportResponse{Success: true}
 
 	if wantEmail {
-		templateName, err := uniqueTemplateName(tpl.Name, uid)
+		templateName, err := uniqueTemplateName(tpl.Name, oid)
 		if err != nil {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 			return
 		}
 		t := models.Template{
-			UserId:  uid,
-			Name:    templateName,
-			Subject: tpl.Subject,
-			Text:    tpl.EmailText,
-			HTML:    tpl.EmailHTML,
+			UserId:         uid,
+			OrganizationId: oid,
+			Name:           templateName,
+			Subject:        tpl.Subject,
+			Text:           tpl.EmailText,
+			HTML:           tpl.EmailHTML,
 		}
 		if err := models.PostTemplate(&t); err != nil {
 			log.Error(err)
@@ -134,13 +136,14 @@ func (as *Server) LibraryImport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if wantPage && tpl.HasLandingPage {
-		pageName, err := uniquePageName(tpl.Name, uid)
+		pageName, err := uniquePageName(tpl.Name, oid)
 		if err != nil {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 			return
 		}
 		p := models.Page{
 			UserId:             uid,
+			OrganizationId:     oid,
 			Name:               pageName,
 			HTML:               tpl.LandingPageHTML,
 			CaptureCredentials: tpl.CaptureCredentials,
@@ -163,16 +166,17 @@ func (as *Server) LibraryImport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if wantEmail && tpl.FollowUpEmailHTML != "" {
-		followUpName, err := uniqueTemplateName(tpl.Name+" - Awareness Follow-up", uid)
+		followUpName, err := uniqueTemplateName(tpl.Name+" - Awareness Follow-up", oid)
 		if err != nil {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 			return
 		}
 		f := models.Template{
-			UserId:  uid,
-			Name:    followUpName,
-			Subject: "Sicherheitshinweis zu Ihrer letzten E-Mail",
-			HTML:    tpl.FollowUpEmailHTML,
+			UserId:         uid,
+			OrganizationId: oid,
+			Name:           followUpName,
+			Subject:        "Sicherheitshinweis zu Ihrer letzten E-Mail",
+			HTML:           tpl.FollowUpEmailHTML,
 		}
 		if err := models.PostTemplate(&f); err != nil {
 			log.Error(err)
@@ -192,10 +196,10 @@ func (as *Server) LibraryImport(w http.ResponseWriter, r *http.Request) {
 // conflict. Mirrors the GetTemplateByName convention used elsewhere in
 // this package: err == nil means a row was found (name taken),
 // gorm.ErrRecordNotFound means it's free to use.
-func uniqueTemplateName(base string, uid int64) (string, error) {
+func uniqueTemplateName(base string, oid int64) (string, error) {
 	name := base
 	for i := 2; i < 1000; i++ {
-		_, err := models.GetTemplateByName(name, uid)
+		_, err := models.GetTemplateByName(name, oid)
 		if err == gorm.ErrRecordNotFound {
 			return name, nil
 		}
@@ -208,10 +212,10 @@ func uniqueTemplateName(base string, uid int64) (string, error) {
 }
 
 // uniquePageName is uniqueTemplateName's counterpart for Pages.
-func uniquePageName(base string, uid int64) (string, error) {
+func uniquePageName(base string, oid int64) (string, error) {
 	name := base
 	for i := 2; i < 1000; i++ {
-		_, err := models.GetPageByName(name, uid)
+		_, err := models.GetPageByName(name, oid)
 		if err == gorm.ErrRecordNotFound {
 			return name, nil
 		}

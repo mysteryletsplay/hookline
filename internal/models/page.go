@@ -13,6 +13,7 @@ import (
 type Page struct {
 	Id                 int64  `json:"id" gorm:"column:id; primary_key:yes"`
 	UserId             int64  `json:"-" gorm:"column:user_id"`
+	OrganizationId     int64  `json:"-" gorm:"column:organization_id"`
 	Name               string `json:"name"`
 	HTML               string `json:"html" gorm:"column:html"`
 	CaptureCredentials bool   `json:"capture_credentials" gorm:"column:capture_credentials"`
@@ -100,9 +101,9 @@ func (p *Page) Validate() error {
 }
 
 // GetPages returns the pages owned by the given user.
-func GetPages(uid int64) ([]Page, error) {
+func GetPages(oid int64) ([]Page, error) {
 	ps := []Page{}
-	err := db.Where("user_id=?", uid).Find(&ps).Error
+	err := db.Where("organization_id=?", oid).Find(&ps).Error
 	if err != nil {
 		log.Error(err)
 		return ps, err
@@ -111,9 +112,22 @@ func GetPages(uid int64) ([]Page, error) {
 }
 
 // GetPage returns the page, if it exists, specified by the given id and user_id.
-func GetPage(id int64, uid int64) (Page, error) {
+func GetPage(id int64, oid int64) (Page, error) {
 	p := Page{}
-	err := db.Where("user_id=? and id=?", uid, id).Find(&p).Error
+	err := db.Where("organization_id=? and id=?", oid, id).Find(&p).Error
+	if err != nil {
+		log.Error(err)
+	}
+	return p, err
+}
+
+// GetPageByID returns the page with the given id regardless of which
+// organization owns it. It is meant for the phishing server, which resolves
+// the page from a campaign or test email it has already looked up; API
+// handlers must use GetPage so a caller only reaches their own organization.
+func GetPageByID(id int64) (Page, error) {
+	p := Page{}
+	err := db.Where("id=?", id).Find(&p).Error
 	if err != nil {
 		log.Error(err)
 	}
@@ -121,9 +135,9 @@ func GetPage(id int64, uid int64) (Page, error) {
 }
 
 // GetPageByName returns the page, if it exists, specified by the given name and user_id.
-func GetPageByName(n string, uid int64) (Page, error) {
+func GetPageByName(n string, oid int64) (Page, error) {
 	p := Page{}
-	err := db.Where("user_id=? and name=?", uid, n).Find(&p).Error
+	err := db.Where("organization_id=? and name=?", oid, n).Find(&p).Error
 	if err != nil {
 		log.Error(err)
 	}
@@ -135,6 +149,9 @@ func PostPage(p *Page) error {
 	err := p.Validate()
 	if err != nil {
 		log.Error(err)
+		return err
+	}
+	if err = resolveOrganization(&p.OrganizationId, p.UserId); err != nil {
 		return err
 	}
 	// Insert into the DB
@@ -152,6 +169,9 @@ func PutPage(p *Page) error {
 	if err != nil {
 		return err
 	}
+	if err = resolveOrganization(&p.OrganizationId, p.UserId); err != nil {
+		return err
+	}
 	err = db.Where("id=?", p.Id).Save(p).Error
 	if err != nil {
 		log.Error(err)
@@ -161,8 +181,8 @@ func PutPage(p *Page) error {
 
 // DeletePage deletes an existing page in the database.
 // An error is returned if a page with the given user id and page id is not found.
-func DeletePage(id int64, uid int64) error {
-	err := db.Where("user_id=?", uid).Delete(Page{Id: id}).Error
+func DeletePage(id int64, oid int64) error {
+	err := db.Where("organization_id=?", oid).Delete(Page{Id: id}).Error
 	if err != nil {
 		log.Error(err)
 	}

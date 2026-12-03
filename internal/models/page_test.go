@@ -16,6 +16,7 @@ func (s *ModelsSuite) TestPostPage(c *check.C) {
 			</form></body>
 		  </html>`
 	p := Page{
+		UserId:      1,
 		Name:        "Test Page",
 		HTML:        html,
 		RedirectURL: "http://example.com",

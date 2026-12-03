@@ -90,11 +90,27 @@ func (as *Server) Organization(w http.ResponseWriter, r *http.Request) {
 // organization (e.g. for display in the frontend), but never anyone else's
 // via this route.
 func (as *Server) CurrentOrganization(w http.ResponseWriter, r *http.Request) {
-	currentUser := ctx.Get(r, "user").(models.User)
-	org, err := models.GetOrganization(currentUser.OrganizationId)
+	org, err := models.GetOrganization(ctx.Get(r, "organization_id").(int64))
 	if err != nil {
 		JSONResponse(w, models.Response{Success: false, Message: "Organization not found"}, http.StatusNotFound)
 		return
 	}
 	JSONResponse(w, org, http.StatusOK)
+}
+
+// OrganizationsOverview returns the key figures of every organization, for
+// the instance-wide overview. The route is gated on the
+// manage_organizations permission.
+func (as *Server) OrganizationsOverview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "GET" {
+		JSONResponse(w, models.Response{Success: false, Message: "Method not allowed"}, http.StatusMethodNotAllowed)
+		return
+	}
+	overview, err := models.GetOrganizationsOverview()
+	if err != nil {
+		log.Error(err)
+		JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
+		return
+	}
+	JSONResponse(w, overview, http.StatusOK)
 }

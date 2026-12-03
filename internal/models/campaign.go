@@ -14,22 +14,23 @@ import (
 
 // Campaign is a struct representing a created campaign
 type Campaign struct {
-	Id            int64     `json:"id"`
-	UserId        int64     `json:"-"`
-	Name          string    `json:"name" sql:"not null"`
-	CreatedDate   time.Time `json:"created_date"`
-	LaunchDate    time.Time `json:"launch_date"`
-	SendByDate    time.Time `json:"send_by_date"`
-	CompletedDate time.Time `json:"completed_date"`
-	TemplateId    int64     `json:"-"`
-	Template      Template  `json:"template"`
-	PageId        int64     `json:"-"`
-	Page          Page      `json:"page"`
-	Status        string    `json:"status"`
-	Results       []Result  `json:"results,omitempty"`
-	Groups        []Group   `json:"groups,omitempty"`
-	Events        []Event   `json:"timeline,omitempty"`
-	SMTPId        int64     `json:"-"`
+	Id             int64     `json:"id"`
+	UserId         int64     `json:"-"`
+	OrganizationId int64     `json:"-" gorm:"column:organization_id"`
+	Name           string    `json:"name" sql:"not null"`
+	CreatedDate    time.Time `json:"created_date"`
+	LaunchDate     time.Time `json:"launch_date"`
+	SendByDate     time.Time `json:"send_by_date"`
+	CompletedDate  time.Time `json:"completed_date"`
+	TemplateId     int64     `json:"-"`
+	Template       Template  `json:"template"`
+	PageId         int64     `json:"-"`
+	Page           Page      `json:"page"`
+	Status         string    `json:"status"`
+	Results        []Result  `json:"results,omitempty"`
+	Groups         []Group   `json:"groups,omitempty"`
+	Events         []Event   `json:"timeline,omitempty"`
+	SMTPId         int64     `json:"-"`
 	// The sending profile is only ever referenced by a campaign, never
 	// written through it. Without these tags GORM re-saves the whole SMTP
 	// row on every campaign Save().
@@ -358,12 +359,14 @@ func getCampaignStatsWhere(cid int64, extraWhere string, args ...interface{}) (C
 	return s, err
 }
 
-// GetCampaigns returns the campaigns owned by the given user.
-func GetCampaigns(uid int64) ([]Campaign, error) {
+// GetCampaigns returns every campaign that belongs to the given
+// organization.
+func GetCampaigns(oid int64) ([]Campaign, error) {
 	cs := []Campaign{}
-	err := db.Model(&User{Id: uid}).Related(&cs).Error
+	err := db.Where("organization_id = ?", oid).Find(&cs).Error
 	if err != nil {
 		log.Error(err)
+		return cs, err
 	}
 	for i := range cs {
 		err = cs[i].getDetails()
@@ -374,34 +377,13 @@ func GetCampaigns(uid int64) ([]Campaign, error) {
 	return cs, err
 }
 
-// GetCampaignsByOrganization returns every campaign belonging to any user
-// within the given organization. This is the org-scoped counterpart to
-// GetCampaigns, used by Org Admins and Super Admins to see all campaigns
-// across the users in an organization rather than just their own.
-func GetCampaignsByOrganization(organizationId int64) ([]Campaign, error) {
-	cs := []Campaign{}
-	err := db.Joins("JOIN users ON users.id = campaigns.user_id").
-		Where("users.organization_id = ?", organizationId).
-		Find(&cs).Error
-	if err != nil {
-		log.Error(err)
-		return cs, err
-	}
-	for i := range cs {
-		if err = cs[i].getDetails(); err != nil {
-			log.Error(err)
-		}
-	}
-	return cs, err
-}
-
-// GetCampaignSummaries gets the summary objects for all the campaigns
-// owned by the current user
-func GetCampaignSummaries(uid int64) (CampaignSummaries, error) {
+// GetCampaignSummaries gets the summary objects for all the campaigns of
+// the given organization.
+func GetCampaignSummaries(oid int64) (CampaignSummaries, error) {
 	overview := CampaignSummaries{}
 	cs := []CampaignSummary{}
 	// Get the basic campaign information
-	query := db.Table("campaigns").Where("user_id = ?", uid)
+	query := db.Table("campaigns").Where("organization_id = ?", oid)
 	query = query.Select("id, name, created_date, launch_date, send_by_date, completed_date, status")
 	err := query.Scan(&cs).Error
 	if err != nil {
@@ -421,40 +403,10 @@ func GetCampaignSummaries(uid int64) (CampaignSummaries, error) {
 	return overview, nil
 }
 
-// GetCampaignSummariesByOrganization is the org-scoped counterpart to
-// GetCampaignSummaries, mirroring how GetCampaignsByOrganization relates to
-// GetCampaigns: it returns summaries for every campaign belonging to any
-// user within the given organization, for use by Org Admins and Super
-// Admins on the reporting dashboard.
-func GetCampaignSummariesByOrganization(organizationId int64) (CampaignSummaries, error) {
-	overview := CampaignSummaries{}
-	cs := []CampaignSummary{}
-	query := db.Table("campaigns").
-		Joins("JOIN users ON users.id = campaigns.user_id").
-		Where("users.organization_id = ?", organizationId)
-	query = query.Select("campaigns.id, campaigns.name, campaigns.created_date, campaigns.launch_date, campaigns.send_by_date, campaigns.completed_date, campaigns.status")
-	err := query.Scan(&cs).Error
-	if err != nil {
-		log.Error(err)
-		return overview, err
-	}
-	for i := range cs {
-		s, err := getCampaignStats(cs[i].Id)
-		if err != nil {
-			log.Error(err)
-			return overview, err
-		}
-		cs[i].Stats = s
-	}
-	overview.Total = int64(len(cs))
-	overview.Campaigns = cs
-	return overview, nil
-}
-
 // GetCampaignSummary gets the summary object for a campaign specified by the campaign ID
-func GetCampaignSummary(id int64, uid int64) (CampaignSummary, error) {
+func GetCampaignSummary(id int64, oid int64) (CampaignSummary, error) {
 	cs := CampaignSummary{}
-	query := db.Table("campaigns").Where("user_id = ? AND id = ?", uid, id)
+	query := db.Table("campaigns").Where("organization_id = ? AND id = ?", oid, id)
 	query = query.Select("id, name, created_date, launch_date, send_by_date, completed_date, status")
 	err := query.Scan(&cs).Error
 	if err != nil {
@@ -477,9 +429,12 @@ func GetCampaignSummary(id int64, uid int64) (CampaignSummary, error) {
 // This should only ever be used if you specifically want this lightweight
 // context, since it returns a non-standard campaign object.
 // ref: #1726
-func GetCampaignMailContext(id int64, uid int64) (Campaign, error) {
+//
+// It is not scoped to an organization: it serves the mail worker, which
+// works from campaign ids it read from its own queue, never from a request.
+func GetCampaignMailContext(id int64) (Campaign, error) {
 	c := Campaign{}
-	err := db.Where("id = ?", id).Where("user_id = ?", uid).Find(&c).Error
+	err := db.Where("id = ?", id).Find(&c).Error
 	if err != nil {
 		return c, err
 	}
@@ -502,22 +457,25 @@ func GetCampaignMailContext(id int64, uid int64) (Campaign, error) {
 	return c, nil
 }
 
-// GetCampaignOwner returns the user that owns the given campaign. API
-// handlers use it to decide whether an administrator may act on a campaign
-// that belongs to another member of their organization.
-func GetCampaignOwner(id int64) (User, error) {
+// GetCampaignByID returns the campaign with the given id regardless of
+// which organization owns it. It serves the phishing server and the mail
+// worker, which resolve a campaign from a result or queue entry they have
+// already looked up; API handlers must use GetCampaign.
+func GetCampaignByID(id int64) (Campaign, error) {
 	c := Campaign{}
-	err := db.Select("id, user_id").Where("id = ?", id).First(&c).Error
+	err := db.Where("id = ?", id).Find(&c).Error
 	if err != nil {
-		return User{}, err
+		log.Errorf("%s: campaign not found", err)
+		return c, err
 	}
-	return GetUser(c.UserId)
+	err = c.getDetails()
+	return c, err
 }
 
-// GetCampaign returns the campaign, if it exists, specified by the given id and user_id.
-func GetCampaign(id int64, uid int64) (Campaign, error) {
+// GetCampaign returns the campaign, if it exists, specified by the given id and organization id.
+func GetCampaign(id int64, oid int64) (Campaign, error) {
 	c := Campaign{}
-	err := db.Where("id = ?", id).Where("user_id = ?", uid).Find(&c).Error
+	err := db.Where("id = ?", id).Where("organization_id = ?", oid).Find(&c).Error
 	if err != nil {
 		log.Errorf("%s: campaign not found", err)
 		return c, err
@@ -527,9 +485,9 @@ func GetCampaign(id int64, uid int64) (Campaign, error) {
 }
 
 // GetCampaignResults returns just the campaign results for the given campaign
-func GetCampaignResults(id int64, uid int64) (CampaignResults, error) {
+func GetCampaignResults(id int64, oid int64) (CampaignResults, error) {
 	cr := CampaignResults{}
-	err := db.Table("campaigns").Where("id=? and user_id=?", id, uid).Find(&cr).Error
+	err := db.Table("campaigns").Where("id=? and organization_id=?", id, oid).Find(&cr).Error
 	if err != nil {
 		log.WithFields(logrus.Fields{
 			"campaign_id": id,
@@ -537,7 +495,7 @@ func GetCampaignResults(id int64, uid int64) (CampaignResults, error) {
 		}).Error(err)
 		return cr, err
 	}
-	err = db.Table("results").Where("campaign_id=? and user_id=?", cr.Id, uid).Find(&cr.Results).Error
+	err = db.Table("results").Where("campaign_id=?", cr.Id).Find(&cr.Results).Error
 	if err != nil {
 		log.Errorf("%s: results not found for campaign", err)
 		return cr, err
@@ -576,6 +534,10 @@ func PostCampaign(c *Campaign, uid int64) error {
 	}
 	// Fill in the details
 	c.UserId = uid
+	if err = resolveOrganization(&c.OrganizationId, uid); err != nil {
+		return err
+	}
+	oid := c.OrganizationId
 	c.CreatedDate = time.Now().UTC()
 	c.CompletedDate = time.Time{}
 	c.Status = CampaignQueued
@@ -595,7 +557,7 @@ func PostCampaign(c *Campaign, uid int64) error {
 	// duplicates is ok for now), so we'll do that here to save a loop.
 	totalRecipients := 0
 	for i, g := range c.Groups {
-		c.Groups[i], err = GetGroupByName(g.Name, uid)
+		c.Groups[i], err = GetGroupByName(g.Name, oid)
 		if err == gorm.ErrRecordNotFound {
 			log.WithFields(logrus.Fields{
 				"group": g.Name,
@@ -608,7 +570,7 @@ func PostCampaign(c *Campaign, uid int64) error {
 		totalRecipients += len(c.Groups[i].Targets)
 	}
 	// Check to make sure the template exists
-	t, err := GetTemplateByName(c.Template.Name, uid)
+	t, err := GetTemplateByName(c.Template.Name, oid)
 	if err == gorm.ErrRecordNotFound {
 		log.WithFields(logrus.Fields{
 			"template": c.Template.Name,
@@ -621,7 +583,7 @@ func PostCampaign(c *Campaign, uid int64) error {
 	c.Template = t
 	c.TemplateId = t.Id
 	// Check to make sure the page exists
-	p, err := GetPageByName(c.Page.Name, uid)
+	p, err := GetPageByName(c.Page.Name, oid)
 	if err == gorm.ErrRecordNotFound {
 		log.WithFields(logrus.Fields{
 			"page": c.Page.Name,
@@ -634,7 +596,7 @@ func PostCampaign(c *Campaign, uid int64) error {
 	c.Page = p
 	c.PageId = p.Id
 	// Check to make sure the sending profile exists
-	s, err := GetSMTPByName(c.SMTP.Name, uid)
+	s, err := GetSMTPByName(c.SMTP.Name, oid)
 	if err == gorm.ErrRecordNotFound {
 		log.WithFields(logrus.Fields{
 			"smtp": c.SMTP.Name,
@@ -760,11 +722,11 @@ func DeleteCampaign(id int64) error {
 
 // CompleteCampaign effectively "ends" a campaign.
 // Any future emails clicked will return a simple "404" page.
-func CompleteCampaign(id int64, uid int64) error {
+func CompleteCampaign(id int64, oid int64) error {
 	log.WithFields(logrus.Fields{
 		"campaign_id": id,
 	}).Info("Marking campaign as complete")
-	c, err := GetCampaign(id, uid)
+	c, err := GetCampaign(id, oid)
 	if err != nil {
 		return err
 	}
@@ -781,7 +743,7 @@ func CompleteCampaign(id int64, uid int64) error {
 	// Mark the campaign as complete
 	c.CompletedDate = time.Now().UTC()
 	c.Status = CampaignComplete
-	err = db.Model(&Campaign{}).Where("id=? and user_id=?", id, uid).
+	err = db.Model(&Campaign{}).Where("id=? and organization_id=?", id, oid).
 		Select([]string{"completed_date", "status"}).UpdateColumns(&c).Error
 	if err != nil {
 		log.Error(err)

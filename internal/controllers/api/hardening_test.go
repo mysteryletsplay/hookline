@@ -194,8 +194,8 @@ func TestLockedAccountAPIKeyIsRejected(t *testing.T) {
 	expectStatus(t, call(t, testCtx, http.MethodGet, "/api/campaigns/", member.ApiKey, nil), http.StatusUnauthorized)
 }
 
-// An Org Admin can open the campaigns the list shows them (those of their
-// organization's members) and nobody else's; SMTP passwords never leave
+// Every member of an organization can open its campaigns, and nobody from
+// another organization can; SMTP passwords never leave
 // through a campaign.
 func TestCampaignAccessFollowsOrganization(t *testing.T) {
 	testCtx := setupTest(t)
@@ -226,7 +226,7 @@ func TestCampaignAccessFollowsOrganization(t *testing.T) {
 	for _, path := range paths {
 		expectStatus(t, call(t, testCtx, http.MethodGet, path, testCtx.apiKey, nil), http.StatusOK)
 		expectStatus(t, call(t, testCtx, http.MethodGet, path, sameOrgAdmin.ApiKey, nil), http.StatusOK)
-		expectStatus(t, call(t, testCtx, http.MethodGet, path, sameOrgUser.ApiKey, nil), http.StatusNotFound)
+		expectStatus(t, call(t, testCtx, http.MethodGet, path, sameOrgUser.ApiKey, nil), http.StatusOK)
 		expectStatus(t, call(t, testCtx, http.MethodGet, path, otherOrgAdmin.ApiKey, nil), http.StatusNotFound)
 	}
 
