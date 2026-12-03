@@ -1,0 +1,13 @@
+version: "2"
+linters:
+  settings:
+    errcheck:
+      # Ignoring the error of a Close() on something that was only read is
+      # the usual Go idiom: nothing can be lost by it. This deliberately does
+      # not cover files or archives opened for writing.
+      exclude-functions:
+        - (io.Closer).Close
+        - (*github.com/oschwald/maxminddb-golang.Reader).Close
+        - (*mime/multipart.Part).Close
+        - (github.com/hookline/hookline/internal/mailer.Sender).Close
+        - (*github.com/emersion/go-imap/client.Client).Logout
