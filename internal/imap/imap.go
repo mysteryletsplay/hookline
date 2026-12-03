@@ -2,7 +2,9 @@ package imap
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -12,12 +14,17 @@ import (
 	"github.com/emersion/go-imap"
 	"github.com/emersion/go-imap/client"
 	"github.com/emersion/go-message/charset"
+	"github.com/emersion/go-sasl"
 	"github.com/hookline/hookline/internal/dialer"
 	log "github.com/hookline/hookline/internal/logger"
 	"github.com/hookline/hookline/internal/models"
 
 	"github.com/jordan-wright/email"
 )
+
+// ErrIMAPLogin wraps the errors of connecting and logging in, as opposed to
+// those of reading mail afterwards. The monitor counts them.
+var ErrIMAPLogin = errors.New("IMAP login failed")
 
 // Client interface for IMAP interactions
 type Client interface {
@@ -42,7 +49,11 @@ type Mailbox struct {
 	IgnoreCertErrors bool
 	User             string
 	Pwd              string
-	Folder           string
+	// OAuthToken, if set, is used instead of Pwd: the login is done with
+	// XOAUTH2 or OAUTHBEARER. The caller resolves a valid access token
+	// first (models.GetValidAccessToken); a Mailbox cannot refresh it.
+	OAuthToken string
+	Folder     string
 	// Read only mode, false (original logic) if not initialized
 	ReadOnly bool
 }
@@ -63,6 +74,14 @@ func Validate(s *models.IMAP) error {
 		User:             s.Username,
 		Pwd:              s.Password,
 		Folder:           s.Folder}
+	if s.AuthType == models.IMAPAuthTypeOAuth2 {
+		token, err := models.GetValidAccessToken(context.Background(), s)
+		if err != nil {
+			log.Error(err)
+			return err
+		}
+		mailServer.OAuthToken = token
+	}
 
 	imapClient, err := mailServer.newClient()
 	if err != nil {
@@ -123,7 +142,7 @@ func (mbox *Mailbox) GetUnread(markAsRead, delete bool) ([]Email, error) {
 
 	imapClient, err := mbox.newClient()
 	if err != nil {
-		return emails, fmt.Errorf("failed to create IMAP connection: %s", err)
+		return emails, fmt.Errorf("%w: %s", ErrIMAPLogin, err)
 	}
 
 	defer imapClient.Logout()
@@ -200,7 +219,26 @@ func (mbox *Mailbox) newClient() (*client.Client, error) {
 		return imapClient, err
 	}
 
-	err = imapClient.Login(mbox.User, mbox.Pwd)
+	if mbox.OAuthToken != "" {
+		// Exchange Online only speaks XOAUTH2 and rejects OAUTHBEARER, so
+		// XOAUTH2 is preferred whenever the server offers it, with the
+		// standardized OAUTHBEARER as the fallback.
+		var xoauth2 bool
+		xoauth2, err = imapClient.SupportAuth(xoauth2Mechanism)
+		if err != nil {
+			return imapClient, err
+		}
+		if xoauth2 {
+			err = imapClient.Authenticate(&xoauth2Client{username: mbox.User, token: mbox.OAuthToken})
+		} else {
+			err = imapClient.Authenticate(sasl.NewOAuthBearerClient(&sasl.OAuthBearerOptions{
+				Username: mbox.User,
+				Token:    mbox.OAuthToken,
+			}))
+		}
+	} else {
+		err = imapClient.Login(mbox.User, mbox.Pwd)
+	}
 	if err != nil {
 		return imapClient, err
 	}
@@ -211,4 +249,26 @@ func (mbox *Mailbox) newClient() (*client.Client, error) {
 	}
 
 	return imapClient, nil
+}
+
+// xoauth2Mechanism is the name of the non-standard but widely deployed
+// XOAUTH2 SASL mechanism used by Microsoft and Google.
+const xoauth2Mechanism = "XOAUTH2"
+
+// xoauth2Client implements sasl.Client for XOAUTH2, which go-sasl does not
+// ship. Ported from Gophish-NG.
+type xoauth2Client struct {
+	username string
+	token    string
+}
+
+// Start returns the XOAUTH2 initial client response.
+func (a *xoauth2Client) Start() (mech string, ir []byte, err error) {
+	return xoauth2Mechanism, []byte("user=" + a.username + "\x01auth=Bearer " + a.token + "\x01\x01"), nil
+}
+
+// Next is only called when the login failed: the server sends the details
+// as a challenge and expects an empty response before it fails the command.
+func (a *xoauth2Client) Next(challenge []byte) ([]byte, error) {
+	return []byte{}, nil
 }

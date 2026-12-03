@@ -1,14 +1,10 @@
 package imap
 
-/* TODO:
-*		 - Have a counter per config for number of consecutive login errors and backoff (e.g if supplied creds are incorrect)
-*		 - Have a DB field "last_login_error" if last login failed
-*		 - DB counter for non-campaign emails that the admin should investigate
-*		 - Add field to User for numner of non-campaign emails reported
- */
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"github.com/hookline/hookline/internal/safe"
 	"path/filepath"
 	"regexp"
@@ -61,6 +57,27 @@ func (im *Monitor) start(ctx context.Context) {
 	}
 }
 
+// backoffMax caps how long the monitor waits between login attempts.
+const backoffMax = 30 * time.Minute
+
+// backoffDuration returns how long to wait before the next login after the
+// given number of failed ones in a row: 1s, 2s, 4s, ... up to backoffMax.
+// Ported from Gophish-NG.
+func backoffDuration(consecutiveErrors uint32) time.Duration {
+	if consecutiveErrors == 0 {
+		return 0
+	}
+	shift := consecutiveErrors - 1
+	if shift > 11 {
+		shift = 11
+	}
+	d := time.Second * time.Duration(1<<shift)
+	if d > backoffMax {
+		d = backoffMax
+	}
+	return d
+}
+
 // monitor will continuously login to the IMAP settings associated to the supplied user id (if the user account has IMAP settings, and they're enabled.)
 // It also verifies the user account exists, and returns if not (for the case of a user being deleted).
 func monitor(uid int64, ctx context.Context) {
@@ -86,8 +103,21 @@ func monitor(uid int64, ctx context.Context) {
 				// 3. Check if IMAP is enabled
 				if im.Enabled {
 					log.Debug("Checking IMAP for user ", uid, ": ", im.Username, " -> ", im.Host)
-					checkForNewEmails(im)
-					time.Sleep((time.Duration(im.IMAPFreq) - 10) * time.Second) // Subtract 10 to compensate for the default sleep of 10 at the bottom
+					// The failures are counted in the database, so the
+					// wait survives a restart and a changed password
+					// (saving the settings resets the count).
+					failures := im.ConsecutiveLoginErrors
+					if err := checkForNewEmails(im); errors.Is(err, ErrIMAPLogin) || errors.Is(err, models.ErrOAuthNotConnected) {
+						failures++
+					} else {
+						failures = 0
+					}
+					sleepDur := time.Duration(im.IMAPFreq) * time.Second
+					if backoff := backoffDuration(failures); backoff > sleepDur {
+						log.Infof("IMAP login for user %d has failed %d times in a row; waiting %s", uid, failures, backoff)
+						sleepDur = backoff
+					}
+					time.Sleep(sleepDur - 10*time.Second) // Subtract 10 to compensate for the default sleep of 10 at the bottom
 				}
 			}
 		}
@@ -118,8 +148,9 @@ func (im *Monitor) Shutdown() error {
 }
 
 // checkForNewEmails logs into an IMAP account and checks unread emails for the
-// rid campaign identifier.
-func checkForNewEmails(im models.IMAP) {
+// rid campaign identifier. A failed login is recorded on the mailbox and
+// returned.
+func checkForNewEmails(im models.IMAP) error {
 	im.Host = im.Host + ":" + strconv.Itoa(int(im.Port)) // Append port
 	mailServer := Mailbox{
 		Host:             im.Host,
@@ -130,10 +161,27 @@ func checkForNewEmails(im models.IMAP) {
 		Folder:           im.Folder,
 	}
 
+	if im.AuthType == models.IMAPAuthTypeOAuth2 {
+		token, err := models.GetValidAccessToken(context.Background(), &im)
+		if err != nil {
+			log.Error("Unable to get a valid OAuth2 access token for user ", im.UserId, ": ", err.Error())
+			if rerr := models.RecordLoginError(&im, err); rerr != nil {
+				log.Error(rerr)
+			}
+			return fmt.Errorf("%w: %s", ErrIMAPLogin, err)
+		}
+		mailServer.OAuthToken = token
+	}
+
 	msgs, err := mailServer.GetUnread(true, false)
 	if err != nil {
 		log.Error(err)
-		return
+		if errors.Is(err, ErrIMAPLogin) {
+			if rerr := models.RecordLoginError(&im, err); rerr != nil {
+				log.Error(rerr)
+			}
+		}
+		return err
 	}
 	// Update last_succesful_login here via im.Host
 	if err = models.SuccessfulLogin(&im); err != nil {
@@ -144,6 +192,7 @@ func checkForNewEmails(im models.IMAP) {
 		log.Debugf("%d new emails for %s", len(msgs), im.Username)
 		var reportingFailed []uint32 // SeqNums of emails that were unable to be reported to phishing server, mark as unread
 		var deleteEmails []uint32    // SeqNums of campaign emails. If DeleteReportedCampaignEmail is true, we will delete these
+		var nonCampaign uint32       // Reported emails that belong to no campaign
 		for _, m := range msgs {
 			// Check if sender is from company's domain, if enabled. TODO: Make this an IMAP filter
 			if im.RestrictDomain != "" { // e.g domainResitct = widgets.com
@@ -162,7 +211,7 @@ func checkForNewEmails(im models.IMAP) {
 				continue
 			}
 			if len(rids) < 1 {
-				// In the future this should be an alert in Gophish
+				nonCampaign++
 				log.Infof("User '%s' reported email with subject '%s'. This is not a GoPhish campaign; you should investigate it.", m.From, m.Subject)
 			}
 			for rid := range rids {
@@ -201,9 +250,13 @@ func checkForNewEmails(im models.IMAP) {
 			}
 		}
 
+		if err := models.IncrementNonCampaignEmails(&im, nonCampaign); err != nil {
+			log.Error(err)
+		}
 	} else {
 		log.Debug("No new emails for ", im.Username)
 	}
+	return nil
 }
 
 func checkRIDs(em *email.Email, rids map[string]bool) {

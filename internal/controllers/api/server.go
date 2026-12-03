@@ -21,6 +21,8 @@ type Server struct {
 	handler http.Handler
 	worker  worker.Worker
 	limiter *ratelimit.PostLimiter
+	// oauthStates holds the mailbox OAuth2 sign-ins in progress.
+	oauthStates *oauthStates
 }
 
 // NewServer returns a new instance of the API handler with the provided
@@ -29,8 +31,9 @@ func NewServer(options ...ServerOption) *Server {
 	defaultWorker, _ := worker.New()
 	defaultLimiter := ratelimit.NewPostLimiter()
 	as := &Server{
-		worker:  defaultWorker,
-		limiter: defaultLimiter,
+		worker:      defaultWorker,
+		limiter:     defaultLimiter,
+		oauthStates: newOAuthStates(),
 	}
 	for _, opt := range options {
 		opt(as)
@@ -60,11 +63,16 @@ func (as *Server) registerRoutes() {
 	// without passing through RequireAPIKey, which a caller exchanging
 	// credentials for an API key cannot yet present.
 	root.HandleFunc("/api/login", as.Login).Methods("POST", "OPTIONS")
+	// Neither can the provider's redirect at the end of an OAuth2 sign-in;
+	// its single-use state takes the place of the API key.
+	root.HandleFunc(OAuthCallbackPath, as.IMAPOAuthCallback).Methods("GET")
 	router := root.PathPrefix("/api/").Subrouter()
 	router.Use(mid.RequireAPIKey)
 	router.Use(mid.EnforceViewOnly)
 	router.HandleFunc("/imap/", as.IMAPServer)
 	router.HandleFunc("/imap/validate", as.IMAPServerValidate)
+	router.HandleFunc("/imap/oauth/authorize", as.IMAPOAuthAuthorize)
+	router.HandleFunc("/imap/oauth/disconnect", as.IMAPOAuthDisconnect)
 	router.HandleFunc("/reset", as.Reset)
 	router.HandleFunc("/campaigns/", as.Campaigns)
 	router.HandleFunc("/campaigns/summary", as.CampaignsSummary)
@@ -74,6 +82,7 @@ func (as *Server) registerRoutes() {
 	// Completing a campaign is a GET for historical reasons, so the global
 	// read-only check does not cover it.
 	router.HandleFunc("/campaigns/{id:[0-9]+}/complete", mid.Use(as.CampaignComplete, mid.RequirePermission(models.PermissionModifyObjects)))
+	router.HandleFunc("/campaigns/{id:[0-9]+}/scrub", as.CampaignScrub)
 	router.HandleFunc("/campaigns/{id:[0-9]+}/positions", as.CampaignPositionStats)
 	router.HandleFunc("/campaigns/{id:[0-9]+}/export.pdf", as.CampaignExportPDF)
 	router.HandleFunc("/campaigns/{id:[0-9]+}/export.xlsx", as.CampaignExportExcel)
