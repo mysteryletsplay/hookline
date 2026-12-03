@@ -134,8 +134,12 @@ func (a *Attachment) ApplyTemplate(ptx PhishingTemplateContext) (io.Reader, erro
 				return nil, err
 			}
 		}
-		zipWriter.Close()
-		return bytes.NewReader(newZipArchive.Bytes()), err
+		// Close writes the archive's directory: without it the file is
+		// truncated, so a failure here must not be ignored.
+		if err := zipWriter.Close(); err != nil {
+			return nil, err
+		}
+		return bytes.NewReader(newZipArchive.Bytes()), nil
 
 	case ".txt", ".html", ".ics":
 		b, err := io.ReadAll(decodedAttachment)

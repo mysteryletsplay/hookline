@@ -83,7 +83,8 @@ func RequireAPIKey(handler http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, "+OrganizationHeader)
 			return
 		}
-		r.ParseForm()
+		// A body that cannot be parsed simply carries no api_key.
+		_ = r.ParseForm()
 		ak := r.Form.Get("api_key")
 		// If we can't get the API key, we'll also check for the
 		// Authorization Bearer token

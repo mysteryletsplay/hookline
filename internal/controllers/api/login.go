@@ -99,7 +99,9 @@ func (as *Server) Login(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := models.GetUserByUsername(lr.Username)
 	if err != nil {
-		auth.ValidatePassword(lr.Password, dummyPasswordHash)
+		// Only run for its duration, so an unknown username takes as long
+		// as a wrong password; the result does not matter.
+		_ = auth.ValidatePassword(lr.Password, dummyPasswordHash)
 		// Deliberately the same message as an invalid password, so this
 		// endpoint doesn't leak which usernames exist.
 		JSONResponse(w, loginResponse{Success: false, Message: "Invalid username or password"}, http.StatusUnauthorized)

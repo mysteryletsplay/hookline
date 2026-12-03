@@ -147,7 +147,9 @@ func main() {
 	imapMonitor := imap.NewMonitor()
 	if *mode == "admin" || *mode == "all" {
 		go adminServer.Start()
-		go imapMonitor.Start()
+		if err := imapMonitor.Start(); err != nil {
+			log.Fatal(err)
+		}
 	}
 	if *mode == "phish" || *mode == "all" {
 		go phishServer.Start()
@@ -159,11 +161,11 @@ func main() {
 	<-c
 	log.Info("CTRL+C Received... Gracefully shutting down servers")
 	if *mode == modeAdmin || *mode == modeAll {
-		adminServer.Shutdown()
-		imapMonitor.Shutdown()
+		logShutdown(adminServer.Shutdown())
+		logShutdown(imapMonitor.Shutdown())
 	}
 	if *mode == modePhish || *mode == modeAll {
-		phishServer.Shutdown()
+		logShutdown(phishServer.Shutdown())
 	}
 
 }
@@ -215,5 +217,12 @@ func runMigrateEncryption(configPath string, dryRun bool) {
 	fmt.Printf("%s %d campaign event(s) (%d already encrypted or empty)\n", verb, report.EventsEncrypted, report.EventsSkipped)
 	if dryRun {
 		fmt.Println("Dry run: no changes were made. Re-run without --dry-run to apply.")
+	}
+}
+
+// logShutdown records a component that did not stop cleanly.
+func logShutdown(err error) {
+	if err != nil {
+		log.Error(err)
 	}
 }

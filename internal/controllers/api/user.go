@@ -86,8 +86,8 @@ func (as *Server) Users(w http.ResponseWriter, r *http.Request) {
 		JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 		return
 	}
-	switch {
-	case r.Method == "GET":
+	switch r.Method {
+	case "GET":
 		var us []models.User
 		if isSuperAdmin {
 			us, err = models.GetUsers()
@@ -103,7 +103,7 @@ func (as *Server) Users(w http.ResponseWriter, r *http.Request) {
 		}
 		JSONResponse(w, us, http.StatusOK)
 		return
-	case r.Method == "POST":
+	case "POST":
 		ur := &userRequest{}
 		err := json.NewDecoder(r.Body).Decode(ur)
 		if err != nil {
@@ -222,10 +222,10 @@ func (as *Server) User(w http.ResponseWriter, r *http.Request) {
 		JSONResponse(w, models.Response{Success: false, Message: "User not found"}, http.StatusNotFound)
 		return
 	}
-	switch {
-	case r.Method == "GET":
+	switch r.Method {
+	case "GET":
 		JSONResponse(w, forViewer(existingUser, currentUser), http.StatusOK)
-	case r.Method == "DELETE":
+	case "DELETE":
 		err = models.DeleteUser(id)
 		if err != nil {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
@@ -233,7 +233,7 @@ func (as *Server) User(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Infof("Deleted user account for %s", existingUser.Username)
 		JSONResponse(w, models.Response{Success: true, Message: "User deleted Successfully!"}, http.StatusOK)
-	case r.Method == "PUT":
+	case "PUT":
 		ur := &userRequest{}
 		err = json.NewDecoder(r.Body).Decode(ur)
 		if err != nil {

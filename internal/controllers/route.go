@@ -462,13 +462,13 @@ func (as *AdminServer) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	params := newTemplateParams(r)
 	params.Title = "Reset Password"
-	switch {
-	case r.Method == http.MethodGet:
+	switch r.Method {
+	case http.MethodGet:
 		params.Flashes = session.Flashes()
 		session.Save(r, w)
 		getTemplate(w, "reset_password").ExecuteTemplate(w, "base", params)
 		return
-	case r.Method == http.MethodPost:
+	case http.MethodPost:
 		newPassword := r.FormValue("password")
 		confirmPassword := r.FormValue("confirm_password")
 		newHash, err := auth.ValidatePasswordChange(u.Hash, newPassword, confirmPassword)
