@@ -9,7 +9,7 @@ A modern, open-source **phishing simulation & security-awareness platform** — 
 
 ## Features
 
-- Multi-tenant: **Organizations → Users → Campaigns**, with isolated data per org
+- Multi-tenant: one **organization** per company with its own users, recipients, templates and campaigns; a root account sees all and can work inside each
 - AES-256-GCM encryption for sensitive fields at rest (inherited from Anglerphish)
 - Modern **React + TypeScript + Tailwind** dashboard (replaces the legacy UI)
 - Recharts-based campaign reporting dashboard (funnel, per-department stats, recipient drill-down, timeline)

@@ -4,14 +4,22 @@
 
 ## Roles
 
-HookLine layers three roles on top of its multi-tenant hierarchy
-(`Organization → User → Campaign/Group/Template/Page/Sending Profile`):
+An organization is a tenant (one company). Its campaigns, groups,
+templates, landing pages and sending profiles belong to the organization
+and are shared by all of its users; nothing is visible across
+organizations. Three roles sit on top:
 
 | Role (slug)                  | Scope                                                                                          |
 |-------------------------------|-------------------------------------------------------------------------------------------------|
-| Super Admin (`super_admin`)  | Global. Can create/rename/delete any organization, and do everything an Org Admin can do, in any organization. |
-| Org Admin (`admin`)          | Scoped to their own organization. Can manage its users (but not a Super Admin, and cannot grant the Super Admin role) and can view, export, complete and delete every campaign run by its members — never those of other organizations. Groups, templates, pages and sending profiles stay private to the user who created them. |
-| User (`user`)                | Can create, manage, and view their own objects and campaigns only (unchanged from upstream GoPhish). |
+| Super Admin (`super_admin`)  | The root account. Creates/renames/deletes organizations, sees the overview of all of them, and can work inside any organization. |
+| Org Admin (`admin`)          | Scoped to their own organization. Works with all of its objects and manages its users (but not a Super Admin, and cannot grant the Super Admin role). |
+| User (`user`)                | Works with all objects of their own organization. |
+
+A Super Admin chooses the organization to work in with the *Working in*
+switcher of the dashboard, or over the API with the header
+`X-Organization-Id: <id>`. The header is refused (403) for everyone else.
+Deleting a user keeps the organization's objects; deleting an organization
+deletes them.
 
 The very first account created on a fresh install (`admin` / bootstrap
 password from the log, or `HOOKLINE_INITIAL_ADMIN_PASSWORD`) is a **Super
@@ -32,11 +40,13 @@ A few things are deliberately stricter than upstream GoPhish:
 - **Webhooks** are instance-wide (they receive the events of every
   organization), so only a Super Admin can manage them.
 - **SMTP passwords** are not included in campaign responses; they are only
-  readable through the sending-profile endpoints of the user who owns them.
+  readable through the sending-profile endpoints of the organization that
+  owns them.
 
-Each user belongs to exactly one organization (`organization_id`); a
-campaign/group/template/page/sending-profile is scoped transitively through
-its owning user, not tagged with an organization id of its own.
+Each user belongs to exactly one organization (`organization_id`), and so
+does every campaign, group, template, page and sending profile. Upgrading
+an existing database moves each object to the organization of the user who
+created it.
 
 ## Running a campaign
 

@@ -10,11 +10,14 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { Donut } from '../components/charts'
+import { outcomeSlices, reportedSlices } from '../lib/analytics'
 import {
   campaignsApi,
   reportsApi,
   type CampaignResults,
   type CampaignSummary,
+  type OutcomeCounts,
   type PositionStats,
   type RecipientHistoryEntry,
   type Result,
@@ -39,6 +42,25 @@ function statusColor(status: string): string {
 function pct(n: number, total: number): string {
   if (total === 0) return '0%'
   return `${((n / total) * 100).toFixed(1)}%`
+}
+
+// The same exclusive buckets the server uses for the organization-wide
+// analytics (models.OutcomeCounts), for this campaign's results.
+function countOutcomes(results: Result[]): OutcomeCounts {
+  const o: OutcomeCounts = { delivered: 0, no_reaction: 0, opened: 0, clicked: 0, submitted: 0, reported: 0, errors: 0 }
+  for (const r of results) {
+    if (r.status === 'Email Sent') o.no_reaction++
+    else if (r.status === 'Email Opened') o.opened++
+    else if (r.status === 'Clicked Link') o.clicked++
+    else if (r.status === 'Submitted Data') o.submitted++
+    else {
+      if (r.status === 'Error') o.errors++
+      continue
+    }
+    o.delivered++
+    if (r.reported) o.reported++
+  }
+  return o
 }
 
 function funnelData(stats: CampaignSummary['stats']) {
@@ -165,6 +187,8 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
     return <p className="text-slate-400">Loading…</p>
   }
 
+  const outcomes = countOutcomes(results?.results ?? [])
+
   if (error || !summary || !results) {
     return (
       <div className="rounded-lg border border-red-900 bg-red-950/50 px-4 py-3 text-sm text-red-300">
@@ -219,6 +243,18 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
               <p className="text-xs text-slate-500">{pct(f.count, summary.stats.total)}</p>
             </div>
           ))}
+        </div>
+        <div className="mt-6 grid gap-6 border-t border-slate-800 pt-5 lg:grid-cols-2">
+          <div>
+            <h3 className="text-sm font-medium text-slate-300">What recipients did</h3>
+            <p className="mb-3 text-xs text-slate-500">Delivered emails by the furthest step taken.</p>
+            <Donut slices={outcomeSlices(outcomes)} totalLabel="emails" />
+          </div>
+          <div>
+            <h3 className="text-sm font-medium text-slate-300">Reported</h3>
+            <p className="mb-3 text-xs text-slate-500">Emails the recipient reported as suspicious.</p>
+            <Donut slices={reportedSlices(outcomes)} totalLabel="emails" />
+          </div>
         </div>
         <div className="mt-6 h-64">
           <ResponsiveContainer width="100%" height="100%">

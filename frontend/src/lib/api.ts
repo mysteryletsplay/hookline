@@ -36,13 +36,49 @@ export function setStoredApiKey(key: string | null): void {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+// The organization a Super Admin has opened. While one is set, every request
+// carries it in X-Organization-Id and the server works inside that
+// organization instead of the account's own (internal/middleware:
+// activeOrganization). The server refuses the header from anyone else.
+const ACTIVE_ORG_KEY = 'hookline_active_org'
+
+export interface ActiveOrganization {
+  id: number
+  name: string
+}
+
+export function getActiveOrganization(): ActiveOrganization | null {
+  const raw = sessionStorage.getItem(ACTIVE_ORG_KEY)
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as ActiveOrganization
+  } catch {
+    return null
+  }
+}
+
+export function setActiveOrganization(org: ActiveOrganization | null): void {
+  if (org) {
+    sessionStorage.setItem(ACTIVE_ORG_KEY, JSON.stringify({ id: org.id, name: org.name }))
+  } else {
+    sessionStorage.removeItem(ACTIVE_ORG_KEY)
+  }
+}
+
+function authHeaders(init?: HeadersInit): Headers {
+  const headers = new Headers(init)
   const apiKey = getStoredApiKey()
-  const headers = new Headers(options.headers)
-  headers.set('Content-Type', 'application/json')
   if (apiKey) {
     headers.set('Authorization', `Bearer ${apiKey}`)
+    const org = getActiveOrganization()
+    if (org) headers.set('X-Organization-Id', String(org.id))
   }
+  return headers
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers = authHeaders(options.headers)
+  headers.set('Content-Type', 'application/json')
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers })
   const text = await res.text()
   const data = text ? JSON.parse(text) : null
@@ -66,12 +102,7 @@ export const api = {
 // browser, going through fetch (rather than a plain <a href>) so the
 // Authorization header carrying the API key is actually sent.
 export async function downloadFile(path: string, filename: string): Promise<void> {
-  const apiKey = getStoredApiKey()
-  const headers = new Headers()
-  if (apiKey) {
-    headers.set('Authorization', `Bearer ${apiKey}`)
-  }
-  const res = await fetch(`${API_BASE}${path}`, { headers })
+  const res = await fetch(`${API_BASE}${path}`, { headers: authHeaders() })
   if (!res.ok) {
     throw new ApiError(`Download failed with status ${res.status}`, res.status)
   }
@@ -237,6 +268,7 @@ export async function login(username: string, password: string, newPassword?: st
 
 export function logout(): void {
   setStoredApiKey(null)
+  setActiveOrganization(null)
 }
 
 // ---- Organizations ----
@@ -248,6 +280,82 @@ export const organizationsApi = {
   create: (org: Partial<Organization>) => api.post<Organization>('/organizations/', org),
   update: (id: number, org: Partial<Organization>) => api.put<Organization>(`/organizations/${id}`, org),
   remove: (id: number) => api.delete<ApiMessage>(`/organizations/${id}`),
+  overview: () => api.get<OrganizationOverview[]>('/organizations/overview'),
+}
+
+// ---- Awareness analytics ----
+// Mirrors internal/models/analytics.go.
+
+// Delivered emails by the furthest step the recipient took. no_reaction,
+// opened, clicked and submitted are exclusive and add up to delivered;
+// reported is independent of them.
+export interface OutcomeCounts {
+  delivered: number
+  no_reaction: number
+  opened: number
+  clicked: number
+  submitted: number
+  reported: number
+  errors: number
+}
+
+export type RiskLevel = 'high' | 'medium' | 'low'
+
+export interface RiskSummary {
+  high: number
+  medium: number
+  low: number
+}
+
+export interface PositionRisk {
+  position: string
+  people: number
+  outcomes: OutcomeCounts
+  failure_rate: number
+  report_rate: number
+  risk: RiskLevel
+}
+
+export interface RecipientRisk {
+  email: string
+  first_name: string
+  last_name: string
+  position: string
+  campaigns: number
+  opened: number
+  clicked: number
+  submitted: number
+  reported: number
+  last_tested: string
+  last_failure: string | null
+  risk: RiskLevel
+  action: 'train_now' | 'refresher' | 'routine'
+  train_by: string | null
+  retest_on: string
+}
+
+export interface OrganizationAnalytics {
+  campaigns: number
+  people: number
+  outcomes: OutcomeCounts
+  risk: RiskSummary
+  positions: PositionRisk[]
+  recipients: RecipientRisk[]
+  next_retest: string | null
+}
+
+export interface OrganizationOverview extends Organization {
+  users: number
+  groups: number
+  campaigns: number
+  people: number
+  outcomes: OutcomeCounts
+  risk: RiskSummary
+  next_retest: string | null
+}
+
+export const analyticsApi = {
+  get: () => api.get<OrganizationAnalytics>('/reports/analytics'),
 }
 
 // ---- Users ----

@@ -1,10 +1,14 @@
 import { useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useAuth } from '../context/useAuth'
 import { organizationsApi, type Organization } from '../lib/api'
 import { errorMessage, useLoad } from '../lib/useLoad'
 import { Alert, Button, ConfirmDialog, Dialog, Field, PageHeader, Table, inputClass } from '../components/ui'
 import { formatDate } from '../lib/format'
 
 export default function Organizations() {
+  const { openOrganization } = useAuth()
+  const navigate = useNavigate()
   const { data: orgs, error, loading, reload } = useLoad(organizationsApi.list, [] as Organization[])
   const [editing, setEditing] = useState<Organization | 'new' | null>(null)
   const [deleting, setDeleting] = useState<Organization | null>(null)
@@ -30,7 +34,7 @@ export default function Organizations() {
     <div className="space-y-6">
       <PageHeader
         title="Organizations"
-        description="Tenants of this HookLine instance. Each has its own users, campaigns and data."
+        description="The companies on this instance. Each has its own logins, recipients, emails, landing pages and campaigns. Open one to work inside it."
         actions={<Button onClick={() => setEditing('new')}>New organization</Button>}
       />
       {error && <Alert>{error}</Alert>}
@@ -58,6 +62,16 @@ export default function Organizations() {
               <td className="font-mono text-xs text-slate-400">{o.slug}</td>
               <td className="text-slate-400">{formatDate(o.created_date)}</td>
               <td className="text-right whitespace-nowrap">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    openOrganization(o)
+                    navigate('/')
+                  }}
+                >
+                  Open
+                </Button>
                 <Button variant="ghost" size="sm" onClick={() => setEditing(o)}>
                   Rename
                 </Button>
@@ -94,7 +108,8 @@ export default function Organizations() {
           title="Delete organization"
           text={
             <>
-              Delete <strong className="text-slate-100">{deleting.name}</strong>? An organization that still has users
+              Delete <strong className="text-slate-100">{deleting.name}</strong>? Its campaigns, results, recipients,
+              emails, landing pages and sending profiles are deleted with it. An organization that still has logins
               cannot be deleted.
             </>
           }
