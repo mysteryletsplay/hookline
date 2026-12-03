@@ -51,6 +51,8 @@ func (s *ModelsSuite) TearDownTest(c *check.C) {
 	allRows().Delete(&taggable{})
 	allRows().Delete(&PhishScale{})
 	allRows().Delete(&PhishScaleCue{})
+	allRows().Delete(&WebAuthnCredential{})
+	allRows().Delete(&AuthSession{})
 
 	// Reset users table to default state.
 	db.Not("id", 1).Delete(&User{})
@@ -170,6 +172,8 @@ func resetBenchmark(b *testing.B) {
 	allRows().Delete(&taggable{})
 	allRows().Delete(&PhishScale{})
 	allRows().Delete(&PhishScaleCue{})
+	allRows().Delete(&WebAuthnCredential{})
+	allRows().Delete(&AuthSession{})
 
 	// Reset users table to default state.
 	db.Not("id", 1).Delete(&User{})
