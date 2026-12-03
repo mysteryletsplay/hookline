@@ -5,8 +5,10 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-# CGO on for the sqlite3 driver
-RUN CGO_ENABLED=1 GOOS=linux go build -o /out/hookline ./cmd/hookline
+# CGO on for the sqlite3 driver. The bundled SQLite source uses the LFS64
+# names (pread64, off64_t), which Alpine's musl only declares when
+# _LARGEFILE64_SOURCE is defined.
+RUN CGO_ENABLED=1 CGO_CFLAGS="-D_LARGEFILE64_SOURCE" GOOS=linux go build -o /out/hookline ./cmd/hookline
 
 # ---- runtime stage ----
 FROM alpine:3.20
