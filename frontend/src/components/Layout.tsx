@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/useAuth'
 
@@ -57,7 +58,9 @@ export default function Layout() {
         </div>
       </aside>
       <main className="flex-1 overflow-y-auto p-8">
-        <Outlet />
+        <Suspense fallback={<p className="text-sm text-slate-400">Loading…</p>}>
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   )

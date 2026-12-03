@@ -1,14 +1,18 @@
+import { lazy } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import { RequireAuth, RequireOrgAdmin, RequireSuperAdmin } from './components/ProtectedRoute'
 import Layout from './components/Layout'
 import Login from './pages/Login'
-import Dashboard from './pages/Dashboard'
-import Campaigns from './pages/Campaigns'
-import CampaignDetail from './pages/CampaignDetail'
-import Library from './pages/Library'
-import Users from './pages/Users'
-import Organizations from './pages/Organizations'
+
+// Each page is its own chunk, so the login screen does not have to download
+// the charting library that only Dashboard and CampaignDetail use.
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Campaigns = lazy(() => import('./pages/Campaigns'))
+const CampaignDetail = lazy(() => import('./pages/CampaignDetail'))
+const Library = lazy(() => import('./pages/Library'))
+const Users = lazy(() => import('./pages/Users'))
+const Organizations = lazy(() => import('./pages/Organizations'))
 
 export default function App() {
   return (
