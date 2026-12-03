@@ -8,6 +8,7 @@ const toc = [
   { id: 'tags', label: 'Tags and content packs' },
   { id: 'training', label: 'Risk and training plan' },
   { id: 'roles', label: 'Roles and organizations' },
+  { id: 'security-keys', label: 'Security keys' },
   { id: 'differences', label: 'HookLine vs. GoPhish' },
   { id: 'whats-new', label: "What's new" },
   { id: 'gophish', label: 'GoPhish documentation' },
@@ -19,6 +20,9 @@ const updates: { version: string; items: string[] }[] = [
   {
     version: 'Version 0.3.0',
     items: [
+      'Security keys (FIDO2/WebAuthn): register a USB or NFC key or a passkey under Settings → Security and it is asked for after the password at every sign-in. An organization can require one for all of its users; who has none registers one at the next sign-in.',
+      'Org Admins can reset the security keys of a user who lost theirs (Users → Reset keys), and switch off API keys for their organization.',
+      'The dashboard signs in with a session that ends at sign-out or after 12 hours instead of the permanent API key.',
       'New Auditor role: a read-only login for an organization, for example for a customer, a works council or a data protection officer.',
       'Names of emails, landing pages, sending profiles and recipient groups are unique within an organization. Existing duplicates were renamed by appending their number, e.g. “Payroll (17)”.',
       'Anonymous campaigns: tick “Anonymous campaign” when creating one, and its names, addresses, IP addresses and submitted data are deleted for good once it is completed. The figures, also per department, stay. A completed campaign can be anonymized afterwards from its page.',
@@ -221,6 +225,46 @@ export default function Guide() {
           </p>
         </DocSection>
 
+        <DocSection id="security-keys" title="Security keys">
+          <p>
+            A security key is a second step after the password: a USB or NFC key, or a passkey of your device (Windows
+            Hello, Touch ID, your phone). It only answers on the real address of this dashboard, so a password that was
+            typed into a fake page is not enough to sign in as you.
+          </p>
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li>
+              <strong>Register.</strong> Open <Link to="/settings?tab=security">Settings → Security</Link>, choose{' '}
+              <em>Add security key</em>, give it a name and touch the key. From then on it is asked for at every
+              sign-in. Register a second key and keep it somewhere safe.
+            </li>
+            <li>
+              <strong>Sign in.</strong> Enter your password, then touch the key when the browser asks. You have five
+              minutes; after that, start again with the password.
+            </li>
+            <li>
+              <strong>Required keys.</strong> An Org Admin can tick <em>Require a security key</em> under{' '}
+              <Link to="/settings?tab=security">Settings → Security</Link>. Everyone in the organization who has no key
+              registers one at their next sign-in, right after the password. The last key of an account can then not be
+              deleted.
+            </li>
+            <li>
+              <strong>Lost key.</strong> Ask an administrator of your organization. Under <Link to="/users">Users</Link>{' '}
+              they choose <em>Reset keys</em>; you then sign in with your password and register a new key. The reset is
+              written to the audit log.
+            </li>
+            <li>
+              <strong>API keys.</strong> Scripts cannot touch a key, so an API key works without one. If your
+              organization runs no scripts, an Org Admin should tick <em>Disable API keys</em>; the dashboard keeps
+              working.
+            </li>
+          </ul>
+          <p>
+            You stay signed in for 12 hours or until you sign out. Security keys need the dashboard to be opened over
+            HTTPS under its domain; if the Security tab says they are not set up, the operator of the server has to
+            configure them (see <Code>docs/setup.md</Code>).
+          </p>
+        </DocSection>
+
         <DocSection id="differences" title="HookLine vs. GoPhish">
           <p>HookLine is built on GoPhish. If you know GoPhish, these are the differences that matter day to day:</p>
           <ul className="list-disc space-y-1.5 pl-5">
@@ -228,6 +272,7 @@ export default function Guide() {
             <li>Built-in German-language emails and landing pages, with awareness pages.</li>
             <li>Optional encryption of SMTP/IMAP passwords and captured form data in the database.</li>
             <li>The first sign-in always requires a new password; an API key is only shown to its own account.</li>
+            <li>Sign-in with FIDO2 security keys, which an organization can make mandatory.</li>
             <li>
               GoPhish&apos;s &ldquo;Users &amp; Groups&rdquo; is called <em>Recipients</em> here, and &ldquo;Sending
               Profiles&rdquo; live under <em>Settings</em>.
