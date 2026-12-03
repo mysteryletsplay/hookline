@@ -157,10 +157,20 @@ func (as *AdminServer) registerRoutes() {
 		csrf.Secure(as.config.UseTLS),
 		csrf.TrustedOrigins(as.config.TrustedOrigins))
 	adminHandler := csrfHandler(router)
+	if !as.config.UseTLS {
+		// gorilla/csrf treats every request as HTTPS unless told otherwise,
+		// and then insists on a same-origin Origin or Referer header. When
+		// this server itself speaks plain HTTP (local runs, or behind the
+		// TLS-terminating nginx), say so, or form posts are rejected.
+		csrfProtected := adminHandler
+		adminHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			csrfProtected.ServeHTTP(w, csrf.PlaintextHTTPRequest(r))
+		})
+	}
 	adminHandler = mid.Use(adminHandler.ServeHTTP, mid.CSRFExceptions, mid.GetContext, mid.ApplySecurityHeaders)
 
 	// Setup GZIP compression
-	gzipWrapper, _ := gziphandler.NewGzipLevelHandler(gzip.BestCompression)
+	gzipWrapper, _ := gziphandler.NewGzipLevelHandler(gzip.DefaultCompression)
 	adminHandler = gzipWrapper(adminHandler)
 
 	// Respect X-Forwarded-For and X-Real-IP headers in case we're behind a
