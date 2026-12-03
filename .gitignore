@@ -1,0 +1,32 @@
+# Env & secrets
+.env
+*.pem
+*.key
+docker/certbot/conf/
+docker/certbot/www/
+
+# Go
+/bin/
+*.exe
+*.test
+*.out
+hookline
+gophish
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+/data/
+
+# Node / frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

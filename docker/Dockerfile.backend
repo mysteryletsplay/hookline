@@ -1,0 +1,22 @@
+# ---- build stage ----
+FROM golang:1.24-alpine AS build
+RUN apk add --no-cache build-base git
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+# CGO on for the sqlite3 driver
+RUN CGO_ENABLED=1 GOOS=linux go build -o /out/hookline ./cmd/hookline
+
+# ---- runtime stage ----
+FROM alpine:3.20
+RUN apk add --no-cache ca-certificates sqlite-libs && adduser -D -u 10001 hookline
+WORKDIR /app
+COPY --from=build /out/hookline /app/hookline
+# Static assets (email/landing templates) ship with the image
+COPY templates/ /app/templates/
+RUN mkdir -p /data && chown -R hookline:hookline /app /data
+USER hookline
+VOLUME ["/data"]
+EXPOSE 3333 8080
+ENTRYPOINT ["/app/hookline"]
