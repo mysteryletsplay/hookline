@@ -35,6 +35,21 @@ const (
 	EventLoginFailure    = "login_failure"
 	EventPasswordChanged = "password_changed"
 	EventAPIKeyReset     = "api_key_reset"
+	EventLogout          = "logout"
+
+	// Security keys (FIDO2/WebAuthn). Registered, renamed and deleted are
+	// what a user does with their own keys; reset is an administrator or
+	// the command line removing all keys of a user.
+	EventWebAuthnRegistered = "webauthn_credential_registered"
+	EventWebAuthnRenamed    = "webauthn_credential_renamed"
+	EventWebAuthnDeleted    = "webauthn_credential_deleted"
+	EventWebAuthnReset      = "webauthn_reset"
+	// EventWebAuthnCloneDetected: a key answered with a signature counter
+	// that was already used, and the login was refused.
+	EventWebAuthnCloneDetected = "webauthn_clone_detected"
+	// EventOrganizationSecurityChanged: the login policy of an
+	// organization (require_fido2, api_keys_disabled) was changed.
+	EventOrganizationSecurityChanged = "organization_security_changed"
 
 	EventUserCreated  = "user_created"
 	EventUserModified = "user_modified"
@@ -75,6 +90,11 @@ const (
 	ReasonAccountLocked   = "account_locked"
 	ReasonPasswordChange  = "password_change_required"
 	ReasonRateLimited     = "rate_limited"
+	// The second login step.
+	ReasonWebAuthnChallenge   = "webauthn_challenge_invalid"
+	ReasonWebAuthnFailed      = "webauthn_failed"
+	ReasonWebAuthnClone       = "webauthn_clone_detected"
+	ReasonWebAuthnUnavailable = "webauthn_not_configured"
 )
 
 // Actor is who performed the action. ID is omitted when unknown, as for a

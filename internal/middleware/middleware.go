@@ -101,10 +101,22 @@ func RequireAPIKey(handler http.Handler) http.Handler {
 			JSONError(w, http.StatusUnauthorized, "API Key not set")
 			return
 		}
-		u, err := models.GetUserByAPIKey(ak)
+		// The web interface presents the token of its login session, a
+		// script the permanent API key of a user. An organization can
+		// refuse the API keys of its users; sessions are not affected.
+		method := AuthMethodSession
+		u, err := models.GetUserBySessionToken(ak)
 		if err != nil {
-			JSONError(w, http.StatusUnauthorized, "Invalid API Key")
-			return
+			method = AuthMethodAPIKey
+			u, err = models.GetUserByAPIKey(ak)
+			if err != nil {
+				JSONError(w, http.StatusUnauthorized, "Invalid API Key")
+				return
+			}
+			if u.Organization.APIKeysDisabled {
+				JSONError(w, http.StatusForbidden, "API keys are disabled for this organization")
+				return
+			}
 		}
 		// Locking an account has to cut off its API key too, not just
 		// the password login.
@@ -122,9 +134,16 @@ func RequireAPIKey(handler http.Handler) http.Handler {
 		r = ctx.Set(r, "user_id", u.Id)
 		r = ctx.Set(r, "organization_id", orgID)
 		r = ctx.Set(r, "api_key", ak)
+		r = ctx.Set(r, "auth_method", method)
 		handler.ServeHTTP(w, r)
 	})
 }
+
+// How a request to the API was authenticated (context key "auth_method").
+const (
+	AuthMethodSession = "session"
+	AuthMethodAPIKey  = "api_key"
+)
 
 // RequireLogin checks to see if the user is currently logged in.
 // If not, the function returns a 302 redirect to the login page.
@@ -249,6 +268,11 @@ func isSelfService(r *http.Request, u models.User) bool {
 	case r.Method == http.MethodPut && r.URL.Path == fmt.Sprintf("/api/users/%d", u.Id):
 		return true
 	case r.Method == http.MethodPost && r.URL.Path == "/api/reset":
+		return true
+	case r.URL.Path == "/api/logout":
+		return true
+	// Their own security keys.
+	case strings.HasPrefix(r.URL.Path, "/api/webauthn/"):
 		return true
 	}
 	return false
