@@ -42,12 +42,12 @@ const groups: { title: string; note?: string; rows: [string, string, string][] }
     ],
   },
   {
-    title: 'Scenario library',
+    title: 'Built-in templates',
     note: 'HookLine only.',
     rows: [
-      ['GET', '/library/', 'All built-in scenarios'],
-      ['GET', '/library/{key}', 'One scenario'],
-      ['POST', '/library/{key}/import', 'Copy it into your own template and landing page'],
+      ['GET', '/library/', 'All built-in emails with their landing pages'],
+      ['GET', '/library/{key}', 'One of them'],
+      ['POST', '/library/{key}/import', 'Copy it into your own email and landing page; ?part=email or ?part=page copies one of them'],
     ],
   },
   {

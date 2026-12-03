@@ -351,6 +351,8 @@ export interface EmailTemplate {
   text: string
   html: string
   modified_date: string
+  // Sent back unchanged when a template is saved, or the server drops them.
+  attachments?: { content: string; type: string; name: string }[]
 }
 
 export interface LandingPage {
@@ -367,11 +369,15 @@ export interface LandingPage {
 
 export const templatesApi = {
   list: () => api.get<EmailTemplate[]>('/templates/'),
+  create: (t: Omit<EmailTemplate, 'id' | 'modified_date'>) => api.post<EmailTemplate>('/templates/', t),
+  update: (t: Omit<EmailTemplate, 'modified_date'>) => api.put<EmailTemplate>(`/templates/${t.id}`, t),
   remove: (id: number) => api.delete<ApiMessage>(`/templates/${id}`),
 }
 
 export const pagesApi = {
   list: () => api.get<LandingPage[]>('/pages/'),
+  create: (p: Omit<LandingPage, 'id' | 'modified_date'>) => api.post<LandingPage>('/pages/', p),
+  update: (p: Omit<LandingPage, 'modified_date'>) => api.put<LandingPage>(`/pages/${p.id}`, p),
   remove: (id: number) => api.delete<ApiMessage>(`/pages/${id}`),
 }
 
@@ -472,13 +478,15 @@ export interface LibraryTemplate {
   pretext_notes: string
   awareness_title: string
   awareness_red_flags: string[]
+  // The "this was a simulation" page an import generates for the landing page.
+  awareness_page_html?: string
 }
 
 export interface LibraryImportResult {
   success: boolean
   message: string
-  template_id: number
-  template_name: string
+  template_id?: number
+  template_name?: string
   page_id?: number
   page_name?: string
   follow_up_template_id?: number
@@ -488,5 +496,8 @@ export interface LibraryImportResult {
 export const libraryApi = {
   list: () => api.get<LibraryTemplate[]>('/library/'),
   get: (key: string) => api.get<LibraryTemplate>(`/library/${key}`),
-  import: (key: string) => api.post<LibraryImportResult>(`/library/${key}/import`),
+  // part 'email': the email and its follow-up; 'page': the landing page;
+  // omitted: everything the entry has.
+  import: (key: string, part?: 'email' | 'page') =>
+    api.post<LibraryImportResult>(`/library/${key}/import${part ? `?part=${part}` : ''}`),
 }

@@ -26,6 +26,8 @@ const icons = {
   dashboard: <path d="M2 2h5v6H2zM9 2h5v3H9zM9 7h5v7H9zM2 10h5v4H2z" />,
   campaigns: <path d="M2 4l6 4.5L14 4M2 3.5h12v9H2z" />,
   recipients: <path d="M1.5 13c0-2.2 1.8-3.5 4-3.5s4 1.300 4 3.500M5.500 7a2.200 2.200 0 100-4.400 2.200 2.200 0 000 4.400zM10.500 9.500c2.200 0 4 1.300 4 3.500M10.500 7a2.200 2.200 0 000-4.400" />,
+  landing: <path d="M1.500 3h13v10h-13zM1.500 5.500h13M5 8.500h6M5 10.500h3.500" />,
+  launch: <path d="M9.500 2.500c2 0 4 .500 4 .500s.500 2 .500 4L8 13l-5-5zM3 8L1.500 9.500 4 10M8 13l-1.500 1.500L6 12M10.500 6.500a1 1 0 100-2 1 1 0 000 2z" />,
   templates: <path d="M3 1.500h7l3 3v10H3zM10 1.500v3h3M5.500 8h5M5.500 10.500h5" />,
   users: <path d="M3 13.500c0-2.500 2.200-4 5-4s5 1.500 5 4M8 7.500a2.800 2.800 0 100-5.600 2.800 2.800 0 000 5.600z" />,
   organizations: <path d="M2 14V4.500l5-2.500v12M7 6.500h7V14M1 14h14M4 6.500h1M4 9h1M4 11.500h1M10 9h1M10 11.500h1" />,
@@ -149,13 +151,16 @@ export default function Layout() {
               <Icon>{icons.dashboard}</Icon>Dashboard
             </NavLink>
             <NavLink to="/campaigns" className={navItemClass}>
-              <Icon>{icons.campaigns}</Icon>Campaigns
+              <Icon>{icons.launch}</Icon>Campaigns
             </NavLink>
             <NavLink to="/recipients" className={navItemClass}>
               <Icon>{icons.recipients}</Icon>Recipients
             </NavLink>
-            <NavLink to="/library" className={navItemClass}>
-              <Icon>{icons.templates}</Icon>Templates
+            <NavLink to="/emails" className={navItemClass}>
+              <Icon>{icons.campaigns}</Icon>Emails
+            </NavLink>
+            <NavLink to="/landing-pages" className={navItemClass}>
+              <Icon>{icons.landing}</Icon>Landing pages
             </NavLink>
           </NavSection>
           <NavSection label="Manage">

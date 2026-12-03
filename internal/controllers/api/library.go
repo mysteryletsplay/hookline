@@ -20,7 +20,28 @@ func (as *Server) Library(w http.ResponseWriter, r *http.Request) {
 		JSONResponse(w, models.Response{Success: false, Message: "Method not allowed"}, http.StatusMethodNotAllowed)
 		return
 	}
-	JSONResponse(w, library.All(), http.StatusOK)
+	entries := library.All()
+	out := make([]libraryEntryResponse, len(entries))
+	for i, e := range entries {
+		out[i] = newLibraryEntryResponse(e)
+	}
+	JSONResponse(w, out, http.StatusOK)
+}
+
+// libraryEntryResponse is a library entry as the API returns it: the entry
+// itself plus the awareness page an import would generate for it, so the
+// dashboard can preview that page before anything is imported.
+type libraryEntryResponse struct {
+	library.Template
+	AwarenessPageHTML string `json:"awareness_page_html,omitempty"`
+}
+
+func newLibraryEntryResponse(t library.Template) libraryEntryResponse {
+	resp := libraryEntryResponse{Template: t}
+	if t.HasLandingPage {
+		resp.AwarenessPageHTML = t.RenderAwarenessHTML()
+	}
+	return resp
 }
 
 // LibraryEntry handles requests for the /api/library/{key} endpoint.
@@ -35,7 +56,7 @@ func (as *Server) LibraryEntry(w http.ResponseWriter, r *http.Request) {
 		JSONResponse(w, models.Response{Success: false, Message: "Library entry not found"}, http.StatusNotFound)
 		return
 	}
-	JSONResponse(w, tpl, http.StatusOK)
+	JSONResponse(w, newLibraryEntryResponse(tpl), http.StatusOK)
 }
 
 // libraryImportResponse reports what Import created, so the frontend can
@@ -43,19 +64,28 @@ func (as *Server) LibraryEntry(w http.ResponseWriter, r *http.Request) {
 type libraryImportResponse struct {
 	Success      bool   `json:"success"`
 	Message      string `json:"message"`
-	TemplateID   int64  `json:"template_id"`
-	TemplateName string `json:"template_name"`
+	TemplateID   int64  `json:"template_id,omitempty"`
+	TemplateName string `json:"template_name,omitempty"`
 	PageID       int64  `json:"page_id,omitempty"`
 	PageName     string `json:"page_name,omitempty"`
 	FollowUpID   int64  `json:"follow_up_template_id,omitempty"`
 	FollowUpName string `json:"follow_up_template_name,omitempty"`
 }
 
+// The values of the import endpoint's optional "part" query parameter.
+const (
+	libraryPartEmail = "email"
+	libraryPartPage  = "page"
+)
+
 // LibraryImport handles requests for the /api/library/{key}/import
 // endpoint. It copies a library entry into a real Template (and, if the
 // entry has one, a Page, plus an awareness follow-up Template) owned by
 // the calling user — from then on it's an ordinary editable
 // Template/Page, independent of the library entry it came from.
+//
+// ?part=email copies only the email (and its follow-up), ?part=page only
+// the landing page; without the parameter everything is copied.
 func (as *Server) LibraryImport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		JSONResponse(w, models.Response{Success: false, Message: "Method not allowed"}, http.StatusMethodNotAllowed)
@@ -67,30 +97,43 @@ func (as *Server) LibraryImport(w http.ResponseWriter, r *http.Request) {
 		JSONResponse(w, models.Response{Success: false, Message: "Library entry not found"}, http.StatusNotFound)
 		return
 	}
+	part := r.URL.Query().Get("part")
+	if part != "" && part != libraryPartEmail && part != libraryPartPage {
+		JSONResponse(w, models.Response{Success: false, Message: "part must be \"email\" or \"page\""}, http.StatusBadRequest)
+		return
+	}
+	wantEmail := part != libraryPartPage
+	wantPage := part != libraryPartEmail
+	if !wantEmail && !tpl.HasLandingPage {
+		JSONResponse(w, models.Response{Success: false, Message: "This library entry has no landing page"}, http.StatusBadRequest)
+		return
+	}
 	uid := ctx.Get(r, "user_id").(int64)
 
 	resp := libraryImportResponse{Success: true}
 
-	templateName, err := uniqueTemplateName(tpl.Name, uid)
-	if err != nil {
-		JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
-		return
+	if wantEmail {
+		templateName, err := uniqueTemplateName(tpl.Name, uid)
+		if err != nil {
+			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
+			return
+		}
+		t := models.Template{
+			UserId:  uid,
+			Name:    templateName,
+			Subject: tpl.Subject,
+			Text:    tpl.EmailText,
+			HTML:    tpl.EmailHTML,
+		}
+		if err := models.PostTemplate(&t); err != nil {
+			log.Error(err)
+			JSONResponse(w, models.Response{Success: false, Message: "Error creating template: " + err.Error()}, http.StatusInternalServerError)
+			return
+		}
+		resp.TemplateID, resp.TemplateName = t.Id, t.Name
 	}
-	t := models.Template{
-		UserId:  uid,
-		Name:    templateName,
-		Subject: tpl.Subject,
-		Text:    tpl.EmailText,
-		HTML:    tpl.EmailHTML,
-	}
-	if err := models.PostTemplate(&t); err != nil {
-		log.Error(err)
-		JSONResponse(w, models.Response{Success: false, Message: "Error creating template: " + err.Error()}, http.StatusInternalServerError)
-		return
-	}
-	resp.TemplateID, resp.TemplateName = t.Id, t.Name
 
-	if tpl.HasLandingPage {
+	if wantPage && tpl.HasLandingPage {
 		pageName, err := uniquePageName(tpl.Name, uid)
 		if err != nil {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
@@ -119,7 +162,7 @@ func (as *Server) LibraryImport(w http.ResponseWriter, r *http.Request) {
 		resp.PageID, resp.PageName = p.Id, p.Name
 	}
 
-	if tpl.FollowUpEmailHTML != "" {
+	if wantEmail && tpl.FollowUpEmailHTML != "" {
 		followUpName, err := uniqueTemplateName(tpl.Name+" - Awareness Follow-up", uid)
 		if err != nil {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)

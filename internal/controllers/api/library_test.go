@@ -122,6 +122,93 @@ func TestLibraryImportWithoutLandingPage(t *testing.T) {
 	}
 }
 
+func TestLibraryImportEmailOnly(t *testing.T) {
+	testCtx := setupTest(t)
+
+	// payroll_de has a landing page and a follow-up email.
+	w := doLibraryRequest(testCtx, http.MethodPost, "/api/library/payroll_de/import?part=email")
+	if w.Code != http.StatusCreated {
+		t.Fatalf("unexpected status code. expected %d got %d: %s", http.StatusCreated, w.Code, w.Body.String())
+	}
+	var resp libraryImportResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("error decoding response: %v", err)
+	}
+	if resp.TemplateID == 0 || resp.FollowUpID == 0 {
+		t.Fatalf("expected the email and its follow-up to be created, got %+v", resp)
+	}
+	if resp.PageID != 0 {
+		t.Fatalf("expected no page for part=email, got %+v", resp)
+	}
+	pages, err := models.GetPages(1)
+	if err != nil {
+		t.Fatalf("error listing pages: %v", err)
+	}
+	if len(pages) != 0 {
+		t.Fatalf("expected no pages to exist, found %d", len(pages))
+	}
+}
+
+func TestLibraryImportPageOnly(t *testing.T) {
+	testCtx := setupTest(t)
+
+	w := doLibraryRequest(testCtx, http.MethodPost, "/api/library/payroll_de/import?part=page")
+	if w.Code != http.StatusCreated {
+		t.Fatalf("unexpected status code. expected %d got %d: %s", http.StatusCreated, w.Code, w.Body.String())
+	}
+	var resp libraryImportResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("error decoding response: %v", err)
+	}
+	if resp.PageID == 0 {
+		t.Fatalf("expected a page to be created, got %+v", resp)
+	}
+	if resp.TemplateID != 0 || resp.FollowUpID != 0 {
+		t.Fatalf("expected no templates for part=page, got %+v", resp)
+	}
+	templates, err := models.GetTemplates(1)
+	if err != nil {
+		t.Fatalf("error listing templates: %v", err)
+	}
+	if len(templates) != 0 {
+		t.Fatalf("expected no templates to exist, found %d", len(templates))
+	}
+}
+
+func TestLibraryImportPageOnlyWithoutLandingPage(t *testing.T) {
+	testCtx := setupTest(t)
+
+	// ceo_fraud has no landing page, so there is nothing to import.
+	w := doLibraryRequest(testCtx, http.MethodPost, "/api/library/ceo_fraud/import?part=page")
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("unexpected status code. expected %d got %d: %s", http.StatusBadRequest, w.Code, w.Body.String())
+	}
+}
+
+func TestLibraryImportUnknownPart(t *testing.T) {
+	testCtx := setupTest(t)
+
+	w := doLibraryRequest(testCtx, http.MethodPost, "/api/library/payroll_de/import?part=everything")
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("unexpected status code. expected %d got %d: %s", http.StatusBadRequest, w.Code, w.Body.String())
+	}
+}
+
+func TestLibraryListIncludesAwarenessPage(t *testing.T) {
+	testCtx := setupTest(t)
+
+	w := doLibraryRequest(testCtx, http.MethodGet, "/api/library/")
+	var entries []libraryEntryResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &entries); err != nil {
+		t.Fatalf("error decoding response: %v", err)
+	}
+	for _, e := range entries {
+		if e.HasLandingPage != (e.AwarenessPageHTML != "") {
+			t.Fatalf("%s: has_landing_page=%v but awareness page present=%v", e.Key, e.HasLandingPage, e.AwarenessPageHTML != "")
+		}
+	}
+}
+
 func TestLibraryImportTwiceGetsUniqueNames(t *testing.T) {
 	testCtx := setupTest(t)
 

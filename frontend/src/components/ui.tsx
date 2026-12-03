@@ -186,6 +186,7 @@ export function Dialog({
   children,
   footer,
   size = 'md',
+  dismissOnBackdrop = true,
 }: {
   title: string
   description?: ReactNode
@@ -193,21 +194,24 @@ export function Dialog({
   children: ReactNode
   footer?: ReactNode
   size?: 'sm' | 'md' | 'lg' | 'xl'
+  // Off for editors, where a stray click outside or Escape would discard the work.
+  dismissOnBackdrop?: boolean
 }) {
   useEffect(() => {
+    if (!dismissOnBackdrop) return
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') onClose()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, dismissOnBackdrop])
 
   const width = { sm: 'max-w-md', md: 'max-w-xl', lg: 'max-w-3xl', xl: 'max-w-6xl' }[size]
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 sm:p-8"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose()
+        if (dismissOnBackdrop && e.target === e.currentTarget) onClose()
       }}
     >
       <div

@@ -47,8 +47,9 @@ available through the API, see **API Documentation** in the sidebar):
    sender address. *Send test* checks that mail really leaves the server.
 2. **Recipients** — *Recipients*: a group with a target list (`first_name`,
    `last_name`, `email`, `position`), typed in, pasted, or imported from CSV.
-3. **Template** — *Templates*: import a scenario from the library (below).
-   Editing a template or landing page is done through the API for now.
+3. **Email and landing page** — *Emails* and *Landing pages*: each has
+   *Built-in templates* (add as is, or customize first) and *Created by you*
+   (write your own, edit, delete).
 4. **Campaign** — *Campaigns → New campaign*: ties a template, page, groups
    and sending profile together, with an immediate or scheduled launch.
 
@@ -82,9 +83,10 @@ Attack Playbook, below), and awareness content for the post-click reveal:
 | `credential_harvester_google`  | Generic credential harvester, Google Workspace styling   | Yes |
 | `credential_harvester_vpn`     | Generic credential harvester, VPN/remote-access styling  | Yes |
 
-Browse them under **Template Library** in the dashboard, or via
+Browse them under **Emails** and **Landing pages** in the dashboard, or via
 `GET /api/library/`; import one with `POST /api/library/{key}/import`, which
-copies it into your own editable Template (and Page, if it has one) — from
+copies it into your own editable Template (and Page, if it has one;
+`?part=email` or `?part=page` copies only that half) — from
 then on it behaves like any template you wrote yourself.
 
 ## Reporting

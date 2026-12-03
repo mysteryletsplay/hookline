@@ -17,11 +17,12 @@ const updates: { version: string; items: string[] }[] = [
   {
     version: 'December 2026',
     items: [
+      'Emails and landing pages are separate sections, each with built-in templates and those created by you.',
+      'Emails and landing pages can be written, customized from a template and edited in the dashboard, with a live preview.',
       'Campaigns can be created, scheduled and deleted in the dashboard.',
       'New Recipients page: groups with manual entry, pasted lists and CSV import.',
       'New Settings page: sending profiles with test email, reporting mailbox (IMAP), webhooks, password and API key.',
       'Users can be added, edited, locked and deleted; organizations renamed and deleted.',
-      'Template library redesigned: scenario cards with a live preview of the email, landing page and follow-up email.',
       'Account menu in the sidebar for switching accounts and signing out.',
       'This User Guide and the API Documentation.',
       'Faster first load, database indexes and updated backend dependencies.',
@@ -38,7 +39,7 @@ export default function Guide() {
       />
       <DocLayout toc={toc}>
         <DocSection id="first-campaign" title="Your first campaign">
-          <p>A campaign is assembled from four parts. Set them up in this order:</p>
+          <p>A campaign is assembled from four building blocks. Set them up in this order, then create the campaign:</p>
           <ol className="list-decimal space-y-2.5 pl-5">
             <li>
               <strong>Sending profile.</strong> Under <Link to="/settings">Settings → Sending profiles</Link>, enter the
@@ -50,9 +51,15 @@ export default function Guide() {
               by hand, by pasting a list, or from a CSV file with the columns first name, last name, email, position.
             </li>
             <li>
-              <strong>Template and landing page.</strong> Under <Link to="/library">Templates</Link>, open a scenario,
-              look at the preview and choose <em>Import scenario</em>. You get your own copy of the email and, where
-              the scenario has one, of the landing page.
+              <strong>Email.</strong> Under <Link to="/emails">Emails</Link>, the tab <em>Built-in templates</em> holds
+              ready-made emails: open one, look at the preview and choose <em>Add to my emails</em>, or{' '}
+              <em>Customize first</em> to change it before saving. <em>Create email</em> starts from an empty one. What
+              you added or wrote is under <em>Created by you</em> and can be edited there.
+            </li>
+            <li>
+              <strong>Landing page.</strong> <Link to="/landing-pages">Landing pages</Link> works the same way: take a
+              built-in page, customize one, or create your own. Adding a built-in email can add its matching landing
+              page in the same step.
             </li>
             <li>
               <strong>Campaign.</strong> Under <Link to="/campaigns?new=1">Campaigns → New campaign</Link>, pick the
@@ -109,14 +116,13 @@ export default function Guide() {
           <p>HookLine is built on GoPhish. If you know GoPhish, these are the differences that matter day to day:</p>
           <ul className="list-disc space-y-1.5 pl-5">
             <li>Organizations and the Super Admin role; GoPhish has a single tenant.</li>
-            <li>A built-in scenario library with German-language templates and awareness pages.</li>
+            <li>Built-in German-language emails and landing pages, with awareness pages.</li>
             <li>Optional encryption of SMTP/IMAP passwords and captured form data in the database.</li>
             <li>The first sign-in always requires a new password; an API key is only shown to its own account.</li>
             <li>
               GoPhish&apos;s &ldquo;Users &amp; Groups&rdquo; is called <em>Recipients</em> here, and &ldquo;Sending
               Profiles&rdquo; live under <em>Settings</em>.
             </li>
-            <li>Email templates and landing pages are previewed here but not yet edited in the dashboard; use the API for that.</li>
           </ul>
         </DocSection>
 
