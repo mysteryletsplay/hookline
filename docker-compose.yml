@@ -15,6 +15,9 @@ services:
       # An empty value in .env means "use the default": SQLite in the volume.
       HOOKLINE_DB_NAME: ${HOOKLINE_DB_NAME:-sqlite3}
       HOOKLINE_DB_PATH: ${HOOKLINE_DB_PATH:-/data/hookline.db}
+      # Security keys (FIDO2/WebAuthn) are bound to the domain of the
+      # dashboard unless .env names another one.
+      HOOKLINE_WEBAUTHN_RP_ID: ${HOOKLINE_WEBAUTHN_RP_ID:-${DOMAIN}}
     volumes:
       - hookline-db:/data
     expose:

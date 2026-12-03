@@ -23,5 +23,10 @@
 	"audit_log": {
 		"enabled": false,
 		"path": "audit.log"
+	},
+	"webauthn": {
+		"rp_id": "",
+		"rp_display_name": "HookLine",
+		"rp_origins": []
 	}
 }
