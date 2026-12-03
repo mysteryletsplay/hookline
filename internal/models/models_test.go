@@ -1,6 +1,7 @@
 package models
 
 import (
+	"gorm.io/gorm"
 	"testing"
 
 	"github.com/hookline/hookline/internal/config"
@@ -32,22 +33,25 @@ func (s *ModelsSuite) SetUpSuite(c *check.C) {
 func (s *ModelsSuite) TearDownTest(c *check.C) {
 	// Clear database tables between each test. If new tables are
 	// used in this test suite they will need to be cleaned up here.
-	db.Delete(Group{})
-	db.Delete(Target{})
-	db.Delete(GroupTarget{})
-	db.Delete(SMTP{})
-	db.Delete(Page{})
-	db.Delete(Result{})
-	db.Delete(MailLog{})
-	db.Delete(Campaign{})
+	allRows().Delete(&Group{})
+	allRows().Delete(&Target{})
+	allRows().Delete(&GroupTarget{})
+	allRows().Delete(&SMTP{})
+	allRows().Delete(&Page{})
+	allRows().Delete(&Result{})
+	allRows().Delete(&MailLog{})
+	allRows().Delete(&Campaign{})
+	allRows().Delete(&Template{})
+	allRows().Delete(&Attachment{})
+	allRows().Delete(&Header{})
 
 	// Reset users table to default state.
-	db.Not("id", 1).Delete(User{})
-	db.Model(User{}).Update("username", "admin")
+	db.Not("id", 1).Delete(&User{})
+	allRows().Model(&User{}).Update("username", "admin")
 
 	// Reset organizations table to default state, preserving the default
 	// organization that the multi-tenant migration creates.
-	db.Not("slug", DefaultOrganizationSlug).Delete(Organization{})
+	db.Not("slug", DefaultOrganizationSlug).Delete(&Organization{})
 }
 
 func (s *ModelsSuite) createCampaignDependencies(ch *check.C, optional ...string) Campaign {
@@ -121,23 +125,35 @@ func setupBenchmark(b *testing.B) {
 }
 
 func tearDownBenchmark(b *testing.B) {
-	err := db.Close()
+	sqlDB, err := db.DB()
 	if err != nil {
+		b.Fatalf("error closing database: %v", err)
+	}
+	if err = sqlDB.Close(); err != nil {
 		b.Fatalf("error closing database: %v", err)
 	}
 }
 
 func resetBenchmark(b *testing.B) {
-	db.Delete(Group{})
-	db.Delete(Target{})
-	db.Delete(GroupTarget{})
-	db.Delete(SMTP{})
-	db.Delete(Page{})
-	db.Delete(Result{})
-	db.Delete(MailLog{})
-	db.Delete(Campaign{})
+	allRows().Delete(&Group{})
+	allRows().Delete(&Target{})
+	allRows().Delete(&GroupTarget{})
+	allRows().Delete(&SMTP{})
+	allRows().Delete(&Page{})
+	allRows().Delete(&Result{})
+	allRows().Delete(&MailLog{})
+	allRows().Delete(&Campaign{})
+	allRows().Delete(&Template{})
+	allRows().Delete(&Attachment{})
+	allRows().Delete(&Header{})
 
 	// Reset users table to default state.
-	db.Not("id", 1).Delete(User{})
-	db.Model(User{}).Update("username", "admin")
+	db.Not("id", 1).Delete(&User{})
+	allRows().Model(&User{}).Update("username", "admin")
+}
+
+// allRows returns a session that may update or delete a whole table, which
+// gorm otherwise refuses without a WHERE clause.
+func allRows() *gorm.DB {
+	return db.Session(&gorm.Session{AllowGlobalUpdate: true})
 }

@@ -9,7 +9,7 @@ import (
 	"github.com/hookline/hookline/internal/library"
 	log "github.com/hookline/hookline/internal/logger"
 	"github.com/hookline/hookline/internal/models"
-	"github.com/jinzhu/gorm"
+	"gorm.io/gorm"
 )
 
 // Library handles requests for the /api/library/ endpoint — listing the

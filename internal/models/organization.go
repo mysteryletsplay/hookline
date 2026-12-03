@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jinzhu/gorm"
+	"gorm.io/gorm"
 )
 
 // DefaultOrganizationSlug is the slug of the organization that pre-existing
@@ -39,8 +39,8 @@ var slugRepeatedHyphens = regexp.MustCompile(`-+`)
 // Profiles are owned by the Organization itself and shared by its users.
 type Organization struct {
 	Id           int64     `json:"id"`
-	Name         string    `json:"name" sql:"not null"`
-	Slug         string    `json:"slug" sql:"not null;unique"`
+	Name         string    `json:"name" gorm:"not null"`
+	Slug         string    `json:"slug" gorm:"not null;unique"`
 	CreatedDate  time.Time `json:"created_date"`
 	ModifiedDate time.Time `json:"modified_date"`
 }
@@ -150,7 +150,7 @@ func DeleteOrganization(id int64) error {
 	if org.Slug == DefaultOrganizationSlug {
 		return ErrOrganizationIsDefault
 	}
-	var userCount int
+	var userCount int64
 	if err := db.Model(&User{}).Where("organization_id=?", id).Count(&userCount).Error; err != nil {
 		return err
 	}

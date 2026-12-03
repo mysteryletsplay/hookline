@@ -15,7 +15,7 @@ import (
 	"github.com/hookline/hookline/internal/dialer"
 	log "github.com/hookline/hookline/internal/logger"
 	"github.com/hookline/hookline/internal/mailer"
-	"github.com/jinzhu/gorm"
+	"gorm.io/gorm"
 )
 
 // Dialer is a wrapper around a standard gomail.Dialer in order
@@ -33,7 +33,7 @@ func (d *Dialer) Dial() (mailer.Sender, error) {
 
 // SMTP contains the attributes needed to handle the sending of campaign emails
 type SMTP struct {
-	Id               int64     `json:"id" gorm:"column:id; primary_key:yes"`
+	Id               int64     `json:"id" gorm:"column:id;primaryKey"`
 	UserId           int64     `json:"-" gorm:"column:user_id"`
 	OrganizationId   int64     `json:"-" gorm:"column:organization_id"`
 	Interface        string    `json:"interface_type" gorm:"column:interface_type"`
@@ -43,7 +43,7 @@ type SMTP struct {
 	Password         string    `json:"password,omitempty"`
 	FromAddress      string    `json:"from_address"`
 	IgnoreCertErrors bool      `json:"ignore_cert_errors"`
-	Headers          []Header  `json:"headers"`
+	Headers          []Header  `json:"headers" gorm:"-"`
 	ModifiedDate     time.Time `json:"modified_date"`
 }
 
@@ -125,7 +125,7 @@ func (s *SMTP) decrypt() error {
 // plaintext in memory on every path that touches an SMTP row, including
 // ones that don't go through the helpers in this file (a campaign loading
 // its sending profile, an association save, a future query).
-func (s *SMTP) BeforeSave() error {
+func (s *SMTP) BeforeSave(tx *gorm.DB) error {
 	encUsername, err := crypto.Encrypt(s.Username)
 	if err != nil {
 		return err
@@ -139,12 +139,12 @@ func (s *SMTP) BeforeSave() error {
 }
 
 // AfterSave restores the plaintext values after the row is written.
-func (s *SMTP) AfterSave() error {
+func (s *SMTP) AfterSave(tx *gorm.DB) error {
 	return s.decrypt()
 }
 
 // AfterFind decrypts the credentials of every SMTP row GORM loads.
-func (s *SMTP) AfterFind() error {
+func (s *SMTP) AfterFind(tx *gorm.DB) error {
 	return s.decrypt()
 }
 
@@ -228,7 +228,7 @@ func GetSMTPs(oid int64) ([]SMTP, error) {
 // GetSMTP returns the SMTP, if it exists, specified by the given id and user_id.
 func GetSMTP(id int64, oid int64) (SMTP, error) {
 	s := SMTP{}
-	err := db.Where("organization_id=? and id=?", oid, id).Find(&s).Error
+	err := db.Where("organization_id=? and id=?", oid, id).First(&s).Error
 	if err != nil {
 		log.Error(err)
 		return s, err
@@ -248,7 +248,7 @@ func GetSMTP(id int64, oid int64) (SMTP, error) {
 // GetSMTPByName returns the SMTP, if it exists, specified by the given name and user_id.
 func GetSMTPByName(n string, oid int64) (SMTP, error) {
 	s := SMTP{}
-	err := db.Where("organization_id=? and name=?", oid, n).Find(&s).Error
+	err := db.Where("organization_id=? and name=?", oid, n).First(&s).Error
 	if err != nil {
 		log.Error(err)
 		return s, err

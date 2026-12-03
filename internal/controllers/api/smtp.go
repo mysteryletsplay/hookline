@@ -10,7 +10,7 @@ import (
 	ctx "github.com/hookline/hookline/internal/context"
 	log "github.com/hookline/hookline/internal/logger"
 	"github.com/hookline/hookline/internal/models"
-	"github.com/jinzhu/gorm"
+	"gorm.io/gorm"
 )
 
 // SendingProfiles handles requests for the /api/smtp/ endpoint

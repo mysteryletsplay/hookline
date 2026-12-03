@@ -8,8 +8,8 @@ import (
 	ctx "github.com/hookline/hookline/internal/context"
 	log "github.com/hookline/hookline/internal/logger"
 	"github.com/hookline/hookline/internal/models"
-	"github.com/jinzhu/gorm"
 	"github.com/sirupsen/logrus"
+	"gorm.io/gorm"
 )
 
 // SendTestEmail sends a test email using the template name

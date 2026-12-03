@@ -160,3 +160,15 @@ both, and do not expose port 3333 to the internet.
 - Database volume: `hookline-db`
 - Encryption key: `HOOKLINE_ENCRYPTION_KEY` (store separately from the DB backup)
 - TLS material: `certbot-conf` volume
+
+## Upgrading an existing installation
+
+Back up the database first, then start the new version: it applies every pending database
+migration on start, and there is no manual step. This also holds for a database that was
+created by GoPhish 0.12.1 or by HookLine up to 0.2.0, whose migrations were recorded by an
+older migration library; the new one continues from the version stored in the
+`goose_db_version` table.
+
+`migrations_prefix` in `config.json` stays as it is (`db/db_`). The migration files are read
+from `<migrations_prefix><db_name>/migrations`, so a custom prefix must point at a directory
+laid out like `db/` in this repository.

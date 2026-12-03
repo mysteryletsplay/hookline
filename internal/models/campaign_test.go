@@ -231,9 +231,9 @@ func BenchmarkCampaign100(b *testing.B) {
 			b.Fatalf("error posting campaign: %v", err)
 		}
 		b.StopTimer()
-		db.Delete(Result{})
-		db.Delete(MailLog{})
-		db.Delete(Campaign{})
+		allRows().Delete(&Result{})
+		allRows().Delete(&MailLog{})
+		allRows().Delete(&Campaign{})
 	}
 	tearDownBenchmark(b)
 }
@@ -256,9 +256,9 @@ func BenchmarkCampaign1000(b *testing.B) {
 			b.Fatalf("error posting campaign: %v", err)
 		}
 		b.StopTimer()
-		db.Delete(Result{})
-		db.Delete(MailLog{})
-		db.Delete(Campaign{})
+		allRows().Delete(&Result{})
+		allRows().Delete(&MailLog{})
+		allRows().Delete(&Campaign{})
 	}
 	tearDownBenchmark(b)
 }
@@ -281,9 +281,9 @@ func BenchmarkCampaign10000(b *testing.B) {
 			b.Fatalf("error posting campaign: %v", err)
 		}
 		b.StopTimer()
-		db.Delete(Result{})
-		db.Delete(MailLog{})
-		db.Delete(Campaign{})
+		allRows().Delete(&Result{})
+		allRows().Delete(&MailLog{})
+		allRows().Delete(&Campaign{})
 	}
 	tearDownBenchmark(b)
 }

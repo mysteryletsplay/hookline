@@ -6,15 +6,18 @@ import (
 	"os"
 	"time"
 
-	"bitbucket.org/liamstask/goose/lib/goose"
+	goose "github.com/pressly/goose/v3"
 
 	mysql "github.com/go-sql-driver/mysql"
 	"github.com/hookline/hookline/internal/auth"
 	"github.com/hookline/hookline/internal/config"
 
 	log "github.com/hookline/hookline/internal/logger"
-	"github.com/jinzhu/gorm"
-	_ "github.com/mattn/go-sqlite3" // Blank import needed to import sqlite3
+	gormmysql "gorm.io/driver/mysql"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+	gormlogger "gorm.io/gorm/logger"
 )
 
 var db *gorm.DB
@@ -71,21 +74,75 @@ type Response struct {
 	Data    interface{} `json:"data"`
 }
 
-func chooseDBDriver(name, openStr string) goose.DBDriver {
-	d := goose.DBDriver{Name: name, OpenStr: openStr}
-
-	switch name {
-	case "mysql":
-		d.Import = "github.com/go-sql-driver/mysql"
-		d.Dialect = &goose.MySqlDialect{}
-
-	// Default database is sqlite3
-	default:
-		d.Import = "github.com/mattn/go-sqlite3"
-		d.Dialect = &goose.Sqlite3Dialect{}
+// dialectName maps the configured database to the name goose and gorm know
+// it by. Anything but MySQL is treated as SQLite, as before.
+func dialectName(name string) string {
+	if name == "mysql" {
+		return "mysql"
 	}
+	return "sqlite3"
+}
 
-	return d
+// gooseLogger sends the migration log to the HookLine logger.
+type gooseLogger struct{}
+
+func (gooseLogger) Fatalf(format string, v ...interface{}) { log.Errorf(format, v...) }
+func (gooseLogger) Printf(format string, v ...interface{}) { log.Debugf(format, v...) }
+
+// omitAssociations stops gorm from writing nested structs along with a
+// record. Every nested object (attachments, headers, results, ...) is saved
+// explicitly where it belongs; saving a campaign must never touch the
+// template, page or sending profile it merely references.
+func omitAssociations(tx *gorm.DB) {
+	tx.Statement.Omits = append(tx.Statement.Omits, clause.Associations)
+}
+
+// openDatabase opens the configured database and applies every pending
+// migration. The goose_db_version table written by the previous migration
+// library has the same layout, so an existing database simply continues
+// from the version it is on.
+func openDatabase() error {
+	var dialector gorm.Dialector
+	if dialectName(conf.DBName) == "mysql" {
+		dialector = gormmysql.Open(conf.DBPath)
+	} else {
+		dialector = sqlite.Open(conf.DBPath)
+	}
+	gormConf := &gorm.Config{
+		// Errors are returned to the caller and logged there.
+		Logger: gormlogger.Default.LogMode(gormlogger.Silent),
+	}
+	var err error
+	i := 0
+	for {
+		db, err = gorm.Open(dialector, gormConf)
+		if err == nil {
+			break
+		}
+		if i >= MaxDatabaseConnectionAttempts {
+			return err
+		}
+		i++
+		log.Warn("waiting for database to be up...")
+		time.Sleep(5 * time.Second)
+	}
+	if err = db.Callback().Create().Before("gorm:save_before_associations").Register("hookline:omit_associations", omitAssociations); err != nil {
+		return err
+	}
+	if err = db.Callback().Update().Before("gorm:save_before_associations").Register("hookline:omit_associations", omitAssociations); err != nil {
+		return err
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return err
+	}
+	sqlDB.SetMaxOpenConns(1)
+
+	goose.SetLogger(gooseLogger{})
+	if err = goose.SetDialect(dialectName(conf.DBName)); err != nil {
+		return err
+	}
+	return goose.Up(sqlDB, conf.MigrationsPath)
 }
 
 func createTemporaryPassword(u *User) error {
@@ -130,19 +187,7 @@ func createTemporaryPassword(u *User) error {
 func Setup(c *config.Config) error {
 	// Setup the package-scoped config
 	conf = c
-	// Setup the goose configuration
-	migrateConf := &goose.DBConf{
-		MigrationsDir: conf.MigrationsPath,
-		Env:           "production",
-		Driver:        chooseDBDriver(conf.DBName, conf.DBPath),
-	}
-	// Get the latest possible migration
-	latest, err := goose.GetMostRecentDBVersion(migrateConf.MigrationsDir)
-	if err != nil {
-		log.Error(err)
-		return err
-	}
-
+	var err error
 	// Register certificates for tls encrypted db connections
 	if conf.DBSSLCaPath != "" {
 		switch conf.DBName {
@@ -170,31 +215,8 @@ func Setup(c *config.Config) error {
 		}
 	}
 
-	// Open our database connection
-	i := 0
-	for {
-		db, err = gorm.Open(conf.DBName, conf.DBPath)
-		if err == nil {
-			break
-		}
-		if err != nil && i >= MaxDatabaseConnectionAttempts {
-			log.Error(err)
-			return err
-		}
-		i += 1
-		log.Warn("waiting for database to be up...")
-		time.Sleep(5 * time.Second)
-	}
-	db.LogMode(false)
-	db.SetLogger(log.Logger)
-	db.DB().SetMaxOpenConns(1)
-	if err != nil {
-		log.Error(err)
-		return err
-	}
-	// Migrate up to the latest version
-	err = goose.RunMigrationsOnDb(migrateConf, migrateConf.MigrationsDir, latest, db.DB())
-	if err != nil {
+	// Open the database and migrate it up to the latest version
+	if err = openDatabase(); err != nil {
 		log.Error(err)
 		return err
 	}
@@ -276,7 +298,7 @@ func Setup(c *config.Config) error {
 // organization and user management locked for everyone. In that case the
 // oldest administrator is promoted.
 func ensureSuperAdmin(superAdminRole Role) error {
-	var superAdmins int
+	var superAdmins int64
 	err := db.Model(&User{}).Where("role_id=?", superAdminRole.ID).Count(&superAdmins).Error
 	if err != nil || superAdmins > 0 {
 		return err

@@ -6,12 +6,12 @@ import (
 	"time"
 
 	log "github.com/hookline/hookline/internal/logger"
-	"github.com/jinzhu/gorm"
+	"gorm.io/gorm"
 )
 
 // Template models hold the attributes for an email template to be sent to targets
 type Template struct {
-	Id             int64        `json:"id" gorm:"column:id; primary_key:yes"`
+	Id             int64        `json:"id" gorm:"column:id;primaryKey"`
 	UserId         int64        `json:"-" gorm:"column:user_id"`
 	OrganizationId int64        `json:"-" gorm:"column:organization_id"`
 	Name           string       `json:"name"`
@@ -20,7 +20,7 @@ type Template struct {
 	Text           string       `json:"text"`
 	HTML           string       `json:"html" gorm:"column:html"`
 	ModifiedDate   time.Time    `json:"modified_date"`
-	Attachments    []Attachment `json:"attachments"`
+	Attachments    []Attachment `json:"attachments" gorm:"-"`
 }
 
 // ErrTemplateNameNotSpecified is thrown when a template name is not specified
@@ -82,7 +82,7 @@ func GetTemplates(oid int64) ([]Template, error) {
 // GetTemplate returns the template, if it exists, specified by the given id and user_id.
 func GetTemplate(id int64, oid int64) (Template, error) {
 	t := Template{}
-	err := db.Where("organization_id=? and id=?", oid, id).Find(&t).Error
+	err := db.Where("organization_id=? and id=?", oid, id).First(&t).Error
 	if err != nil {
 		log.Error(err)
 		return t, err
@@ -103,7 +103,7 @@ func GetTemplate(id int64, oid int64) (Template, error) {
 // GetTemplateByName returns the template, if it exists, specified by the given name and user_id.
 func GetTemplateByName(n string, oid int64) (Template, error) {
 	t := Template{}
-	err := db.Where("organization_id=? and name=?", oid, n).Find(&t).Error
+	err := db.Where("organization_id=? and name=?", oid, n).First(&t).Error
 	if err != nil {
 		log.Error(err)
 		return t, err

@@ -61,7 +61,7 @@ func TestLoadConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("error unmarshaling config: %v", err)
 	}
-	expectedConfig.MigrationsPath = expectedConfig.MigrationsPath + expectedConfig.DBName
+	expectedConfig.MigrationsPath = expectedConfig.MigrationsPath + expectedConfig.DBName + "/migrations"
 	expectedConfig.TestFlag = false
 	expectedConfig.AdminConf.CSRFKey = ""
 	expectedConfig.Logging = &log.Config{}
@@ -90,7 +90,7 @@ func TestLoadConfigDatabaseEnvOverride(t *testing.T) {
 	if err != nil {
 		t.Fatalf("error loading config: %v", err)
 	}
-	if conf.DBName != "sqlite3" || conf.DBPath != "gophish.db" || conf.MigrationsPath != "db/db_sqlite3" {
+	if conf.DBName != "sqlite3" || conf.DBPath != "gophish.db" || conf.MigrationsPath != "db/db_sqlite3/migrations" {
 		t.Fatalf("empty variables changed the config: %s %s %s", conf.DBName, conf.DBPath, conf.MigrationsPath)
 	}
 
@@ -104,7 +104,7 @@ func TestLoadConfigDatabaseEnvOverride(t *testing.T) {
 		t.Fatalf("variables were not applied: %s %s", conf.DBName, conf.DBPath)
 	}
 	// The migrations directory has to follow the overridden driver.
-	if conf.MigrationsPath != "db/db_mysql" {
+	if conf.MigrationsPath != "db/db_mysql/migrations" {
 		t.Fatalf("unexpected migrations path %s", conf.MigrationsPath)
 	}
 }

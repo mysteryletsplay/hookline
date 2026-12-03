@@ -77,7 +77,10 @@ func LoadConfig(filepath string) (*Config, error) {
 		config.DBPath = path
 	}
 	// Choosing the migrations directory based on the database used.
-	config.MigrationsPath = config.MigrationsPath + config.DBName
+	// The migration files live in the migrations/ directory of the dialect.
+	// The previous migration library searched the tree below this path;
+	// goose v3 only reads the directory itself, so name it exactly.
+	config.MigrationsPath = config.MigrationsPath + config.DBName + "/migrations"
 	// Explicitly set the TestFlag to false to prevent config.json overrides
 	config.TestFlag = false
 	return config, nil
