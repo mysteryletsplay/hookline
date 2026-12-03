@@ -47,8 +47,8 @@ available through the API, see **API Documentation** in the sidebar):
    sender address. *Send test* checks that mail really leaves the server.
 2. **Recipients** — *Recipients*: a group with a target list (`first_name`,
    `last_name`, `email`, `position`), typed in, pasted, or imported from CSV.
-3. **Template** — *Templates*: import a scenario from the library (below).
-   Editing a template or landing page is done through the API for now.
+3. **Template** — *Templates*: import a scenario from the library (below), or
+   write and edit your own email templates and landing pages there.
 4. **Campaign** — *Campaigns → New campaign*: ties a template, page, groups
    and sending profile together, with an immediate or scheduled launch.
 

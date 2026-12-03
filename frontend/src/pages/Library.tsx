@@ -21,41 +21,9 @@ import {
   Table,
   Tabs,
 } from '../components/ui'
+import HtmlPreview from '../components/HtmlPreview'
+import { PageEditor, TemplateEditor } from '../components/TemplateEditors'
 import { formatDate } from '../lib/format'
-
-// Stand-ins for the placeholders a template contains, so that a preview
-// reads like the email a recipient would get.
-const SAMPLE: Record<string, string> = {
-  FirstName: 'Anna',
-  LastName: 'Beispiel',
-  Email: 'anna.beispiel@example.com',
-  Position: 'Buchhaltung',
-  From: 'service@example.com',
-  URL: '#',
-  TrackingURL: '',
-  Tracker: '',
-  RId: 'preview',
-  BaseURL: '#',
-}
-
-function fillPlaceholders(html: string): string {
-  return html.replace(/\{\{\s*\.(\w+)\s*\}\}/g, (whole, key: string) => SAMPLE[key] ?? whole)
-}
-
-/**
- * Renders template HTML in a sandboxed frame: no scripts, no forms, no
- * navigation, and no access to the dashboard's origin.
- */
-function HtmlPreview({ html, title }: { html: string; title: string }) {
-  return (
-    <iframe
-      title={title}
-      sandbox=""
-      srcDoc={fillPlaceholders(html)}
-      className="h-[30rem] w-full rounded-b-md bg-white"
-    />
-  )
-}
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -84,6 +52,9 @@ export default function Library() {
   const library = useLoad(libraryApi.list, [] as LibraryTemplate[])
   const templates = useLoad(templatesApi.list, [] as EmailTemplate[])
   const pages = useLoad(pagesApi.list, [] as LandingPage[])
+
+  const [editingTemplate, setEditingTemplate] = useState<EmailTemplate | 'new' | null>(null)
+  const [editingPage, setEditingPage] = useState<LandingPage | 'new' | null>(null)
 
   function reloadOwn() {
     templates.reload()
@@ -116,6 +87,8 @@ export default function Library() {
           remove={templatesApi.remove}
           reload={templates.reload}
           detail={(t) => t.subject}
+          onNew={() => setEditingTemplate('new')}
+          onEdit={setEditingTemplate}
           html={(t) => t.html || `<pre style="font:14px system-ui;white-space:pre-wrap;padding:16px">${escapeHtml(t.text)}</pre>`}
           onBrowse={() => setTab('library')}
         />
@@ -132,8 +105,30 @@ export default function Library() {
               .filter(Boolean)
               .join(' · ') || 'static page'
           }
+          onNew={() => setEditingPage('new')}
+          onEdit={setEditingPage}
           html={(p) => p.html}
           onBrowse={() => setTab('library')}
+        />
+      )}
+      {editingTemplate && (
+        <TemplateEditor
+          template={editingTemplate === 'new' ? null : editingTemplate}
+          onClose={() => setEditingTemplate(null)}
+          onSaved={() => {
+            setEditingTemplate(null)
+            templates.reload()
+          }}
+        />
+      )}
+      {editingPage && (
+        <PageEditor
+          page={editingPage === 'new' ? null : editingPage}
+          onClose={() => setEditingPage(null)}
+          onSaved={() => {
+            setEditingPage(null)
+            pages.reload()
+          }}
         />
       )}
     </div>
@@ -391,6 +386,8 @@ function OwnList<T extends { id: number; name: string; modified_date: string }>(
   detail,
   html,
   onBrowse,
+  onNew,
+  onEdit,
 }: {
   kind: string
   items: T[]
@@ -400,6 +397,8 @@ function OwnList<T extends { id: number; name: string; modified_date: string }>(
   detail: (item: T) => string
   html: (item: T) => string
   onBrowse: () => void
+  onNew: () => void
+  onEdit: (item: T) => void
 }) {
   const [viewing, setViewing] = useState<T | null>(null)
   const [deleting, setDeleting] = useState<T | null>(null)
@@ -426,14 +425,24 @@ function OwnList<T extends { id: number; name: string; modified_date: string }>(
     return (
       <EmptyState
         title={`No ${kind}s yet`}
-        text="Import a scenario from the library to get your own editable copy."
-        action={<Button onClick={onBrowse}>Browse the library</Button>}
+        text="Write your own, or import a scenario from the library and adapt it."
+        action={
+          <>
+            <Button onClick={onNew}>New {kind}</Button>
+            <Button variant="secondary" onClick={onBrowse}>
+              Browse the library
+            </Button>
+          </>
+        }
       />
     )
   }
 
   return (
     <>
+      <div className="flex justify-end">
+        <Button onClick={onNew}>New {kind}</Button>
+      </div>
       <Table>
         <thead>
           <tr>
@@ -447,13 +456,16 @@ function OwnList<T extends { id: number; name: string; modified_date: string }>(
           {items.map((item) => (
             <tr key={item.id}>
               <td>
-                <button className="font-medium text-slate-100 hover:text-indigo-400" onClick={() => setViewing(item)}>
+                <button className="font-medium text-slate-100 hover:text-indigo-400" onClick={() => onEdit(item)}>
                   {item.name}
                 </button>
               </td>
               <td className="text-slate-400">{detail(item)}</td>
               <td className="text-slate-400">{formatDate(item.modified_date)}</td>
               <td className="text-right whitespace-nowrap">
+                <Button variant="ghost" size="sm" onClick={() => onEdit(item)}>
+                  Edit
+                </Button>
                 <Button variant="ghost" size="sm" onClick={() => setViewing(item)}>
                   Preview
                 </Button>

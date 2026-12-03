@@ -351,6 +351,8 @@ export interface EmailTemplate {
   text: string
   html: string
   modified_date: string
+  // Sent back unchanged when a template is saved, or the server drops them.
+  attachments?: { content: string; type: string; name: string }[]
 }
 
 export interface LandingPage {
@@ -367,11 +369,15 @@ export interface LandingPage {
 
 export const templatesApi = {
   list: () => api.get<EmailTemplate[]>('/templates/'),
+  create: (t: Omit<EmailTemplate, 'id' | 'modified_date'>) => api.post<EmailTemplate>('/templates/', t),
+  update: (t: Omit<EmailTemplate, 'modified_date'>) => api.put<EmailTemplate>(`/templates/${t.id}`, t),
   remove: (id: number) => api.delete<ApiMessage>(`/templates/${id}`),
 }
 
 export const pagesApi = {
   list: () => api.get<LandingPage[]>('/pages/'),
+  create: (p: Omit<LandingPage, 'id' | 'modified_date'>) => api.post<LandingPage>('/pages/', p),
+  update: (p: Omit<LandingPage, 'modified_date'>) => api.put<LandingPage>(`/pages/${p.id}`, p),
   remove: (id: number) => api.delete<ApiMessage>(`/pages/${id}`),
 }
 

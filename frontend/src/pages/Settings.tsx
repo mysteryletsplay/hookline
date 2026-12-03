@@ -246,7 +246,7 @@ function SendingProfileDialog({
           <Field label="Profile name">
             <input className={inputClass} value={form.name} onChange={(e) => set('name', e.target.value)} autoFocus />
           </Field>
-          <Field label="From address" hint="A plain address such as hr-service@example.com, without a display name.">
+          <Field label="From address" hint="A plain address such as hr-service@example.com. A display name is set per email template.">
             <input
               className={inputClass}
               value={form.from_address}

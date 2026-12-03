@@ -1,0 +1,411 @@
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { pagesApi, templatesApi, type EmailTemplate, type LandingPage } from '../lib/api'
+import { errorMessage } from '../lib/useLoad'
+import { Alert, Button, Checkbox, Dialog, Field, inputClass } from './ui'
+import HtmlPreview from './HtmlPreview'
+
+// Placeholders the server fills in per recipient when it sends an email or
+// serves a landing page.
+const PLACEHOLDERS: { token: string; label: string }[] = [
+  { token: '{{.FirstName}}', label: 'First name' },
+  { token: '{{.LastName}}', label: 'Last name' },
+  { token: '{{.Email}}', label: 'Email' },
+  { token: '{{.Position}}', label: 'Position' },
+  { token: '{{.From}}', label: 'Sender' },
+  { token: '{{.URL}}', label: 'Phishing link' },
+]
+
+const TRACKER = '{{.Tracker}}'
+
+const EMAIL_STARTER = `<html>
+<body style="font-family: Arial, sans-serif; font-size: 15px; color: #222;">
+  <p>Guten Tag {{.FirstName}},</p>
+  <p>…</p>
+  <p><a href="{{.URL}}">Hier klicken</a></p>
+  <p>Mit freundlichen Grüßen</p>
+</body>
+</html>`
+
+const PAGE_STARTER = `<html>
+<body style="font-family: Arial, sans-serif; max-width: 360px; margin: 80px auto;">
+  <h2>Anmeldung</h2>
+  <form method="post">
+    <p><input name="username" placeholder="Benutzername" style="width:100%;padding:8px"></p>
+    <p><input name="password" type="password" placeholder="Passwort" style="width:100%;padding:8px"></p>
+    <p><button type="submit" style="padding:8px 16px">Anmelden</button></p>
+  </form>
+</body>
+</html>`
+
+/** A code textarea with buttons that insert a placeholder at the cursor. */
+function CodeField({
+  value,
+  onChange,
+  placeholders = PLACEHOLDERS,
+  rows = 18,
+}: {
+  value: string
+  onChange: (value: string) => void
+  placeholders?: typeof PLACEHOLDERS
+  rows?: number
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+
+  function insert(token: string) {
+    const el = ref.current
+    const start = el?.selectionStart ?? value.length
+    const end = el?.selectionEnd ?? value.length
+    onChange(value.slice(0, start) + token + value.slice(end))
+    // Put the cursor behind the inserted token once React has re-rendered.
+    requestAnimationFrame(() => {
+      el?.focus()
+      el?.setSelectionRange(start + token.length, start + token.length)
+    })
+  }
+
+  return (
+    <div>
+      {placeholders.length > 0 && (
+        <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-slate-500">Insert:</span>
+          {placeholders.map((p) => (
+            <button
+              key={p.token}
+              type="button"
+              title={p.token}
+              onClick={() => insert(p.token)}
+              className="rounded border border-slate-700 px-1.5 py-0.5 text-xs text-slate-300 hover:border-slate-500 hover:text-slate-50"
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <textarea
+        ref={ref}
+        rows={rows}
+        spellCheck={false}
+        className={`${inputClass} resize-y font-mono text-xs leading-relaxed`}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </div>
+  )
+}
+
+function PaneTabs<T extends string>({
+  tabs,
+  value,
+  onChange,
+}: {
+  tabs: { id: T; label: string }[]
+  value: T
+  onChange: (id: T) => void
+}) {
+  return (
+    <div className="mb-2 flex gap-1">
+      {tabs.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          onClick={() => onChange(t.id)}
+          className={`rounded px-2.5 py-1 text-xs font-medium ${
+            value === t.id ? 'bg-slate-800 text-slate-50' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function EditorShell({
+  title,
+  onClose,
+  onSubmit,
+  saving,
+  error,
+  left,
+  right,
+}: {
+  title: string
+  onClose: () => void
+  onSubmit: (e: FormEvent) => void
+  saving: boolean
+  error: string | null
+  left: ReactNode
+  right: ReactNode
+}) {
+  return (
+    <Dialog title={title} size="xl" onClose={onClose} dismissOnBackdrop={false}>
+      <form onSubmit={onSubmit} className="space-y-4">
+        <div className="grid gap-6 lg:grid-cols-2">
+          <div className="space-y-4">{left}</div>
+          <div>{right}</div>
+        </div>
+        {error && <Alert>{error}</Alert>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? 'Saving…' : 'Save'}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+function PreviewPane({ html, title, note }: { html: string; title: string; note: string }) {
+  return (
+    <div className="lg:sticky lg:top-0">
+      <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">Preview</span>
+      <div className="rounded-md border border-slate-700">
+        <HtmlPreview html={html} title={title} />
+      </div>
+      <p className="mt-2 text-xs text-slate-500">{note}</p>
+    </div>
+  )
+}
+
+// ---- Email template ----
+
+export function TemplateEditor({
+  template,
+  onClose,
+  onSaved,
+}: {
+  template: EmailTemplate | null
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const [name, setName] = useState(template?.name ?? '')
+  const [subject, setSubject] = useState(template?.subject ?? '')
+  const [envelopeSender, setEnvelopeSender] = useState(template?.envelope_sender ?? '')
+  const [html, setHtml] = useState(template ? template.html : EMAIL_STARTER)
+  const [text, setText] = useState(template?.text ?? '')
+  const [pane, setPane] = useState<'html' | 'text'>('html')
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const tracked = html.includes(TRACKER)
+  function setTracked(on: boolean) {
+    if (on === tracked) return
+    if (!on) setHtml(html.split(TRACKER).join(''))
+    else if (/<\/body>/i.test(html)) setHtml(html.replace(/<\/body>/i, `${TRACKER}</body>`))
+    else setHtml(html + TRACKER)
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (!name.trim()) {
+      setError('Enter a name for the template.')
+      return
+    }
+    if (!html.trim() && !text.trim()) {
+      setError('The email needs an HTML or a plain-text body.')
+      return
+    }
+    setSaving(true)
+    setError(null)
+    const body = {
+      name: name.trim(),
+      subject,
+      envelope_sender: envelopeSender.trim(),
+      html,
+      text,
+      attachments: template?.attachments ?? [],
+    }
+    try {
+      if (template) await templatesApi.update({ ...body, id: template.id })
+      else await templatesApi.create(body)
+      onSaved()
+    } catch (err) {
+      setError(errorMessage(err, 'Could not save the template'))
+      setSaving(false)
+    }
+  }
+
+  return (
+    <EditorShell
+      title={template ? `Edit ${template.name}` : 'New email template'}
+      onClose={onClose}
+      onSubmit={handleSubmit}
+      saving={saving}
+      error={error}
+      left={
+        <>
+          <Field label="Template name">
+            <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+          </Field>
+          <Field label="Subject">
+            <input className={inputClass} value={subject} onChange={(e) => setSubject(e.target.value)} />
+          </Field>
+          <Field
+            label="Sender shown to the recipient"
+            hint="Optional, e.g. HR Service <hr-service@example.com>. Empty: the sending profile's address."
+          >
+            <input className={inputClass} value={envelopeSender} onChange={(e) => setEnvelopeSender(e.target.value)} />
+          </Field>
+          <div>
+            <PaneTabs
+              value={pane}
+              onChange={setPane}
+              tabs={[
+                { id: 'html', label: 'HTML body' },
+                { id: 'text', label: 'Plain-text body' },
+              ]}
+            />
+            {pane === 'html' ? (
+              <CodeField value={html} onChange={setHtml} />
+            ) : (
+              <CodeField value={text} onChange={setText} />
+            )}
+          </div>
+          <Checkbox
+            label="Track opens"
+            hint="Adds an invisible tracking image to the HTML body."
+            checked={tracked}
+            onChange={setTracked}
+          />
+        </>
+      }
+      right={
+        <PreviewPane
+          html={html || `<pre style="font:14px system-ui;white-space:pre-wrap;padding:16px">${escapeHtml(text)}</pre>`}
+          title="Email preview"
+          note="Shown with sample data (Anna Beispiel). The phishing link is filled in per recipient when the campaign sends."
+        />
+      }
+    />
+  )
+}
+
+// ---- Landing page ----
+
+export function PageEditor({
+  page,
+  onClose,
+  onSaved,
+}: {
+  page: LandingPage | null
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const [name, setName] = useState(page?.name ?? '')
+  const [html, setHtml] = useState(page ? page.html : PAGE_STARTER)
+  const [capture, setCapture] = useState(page?.capture_credentials ?? true)
+  const [capturePasswords, setCapturePasswords] = useState(page?.capture_passwords ?? false)
+  const [redirect, setRedirect] = useState(page?.redirect_url ?? '')
+  const [awareness, setAwareness] = useState(page?.awareness_enabled ?? false)
+  const [awarenessHtml, setAwarenessHtml] = useState(page?.awareness_html ?? '')
+  const [pane, setPane] = useState<'page' | 'awareness'>('page')
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (!name.trim()) {
+      setError('Enter a name for the landing page.')
+      return
+    }
+    if (awareness && !awarenessHtml.trim()) {
+      setError('The awareness page is switched on but empty.')
+      return
+    }
+    setSaving(true)
+    setError(null)
+    const body = {
+      name: name.trim(),
+      html,
+      capture_credentials: capture,
+      capture_passwords: capture && capturePasswords,
+      redirect_url: redirect.trim(),
+      awareness_enabled: awareness,
+      awareness_html: awarenessHtml,
+    }
+    try {
+      if (page) await pagesApi.update({ ...body, id: page.id })
+      else await pagesApi.create(body)
+      onSaved()
+    } catch (err) {
+      setError(errorMessage(err, 'Could not save the landing page'))
+      setSaving(false)
+    }
+  }
+
+  return (
+    <EditorShell
+      title={page ? `Edit ${page.name}` : 'New landing page'}
+      onClose={onClose}
+      onSubmit={handleSubmit}
+      saving={saving}
+      error={error}
+      left={
+        <>
+          <Field label="Page name">
+            <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+          </Field>
+          <div>
+            <PaneTabs
+              value={pane}
+              onChange={setPane}
+              tabs={[
+                { id: 'page', label: 'Landing page HTML' },
+                { id: 'awareness', label: 'Awareness page HTML' },
+              ]}
+            />
+            {pane === 'page' ? (
+              <CodeField value={html} onChange={setHtml} placeholders={[]} rows={16} />
+            ) : (
+              <CodeField value={awarenessHtml} onChange={setAwarenessHtml} placeholders={PLACEHOLDERS.slice(0, 4)} rows={16} />
+            )}
+          </div>
+          <div className="space-y-2.5">
+            <Checkbox
+              label="Record what is submitted in the page's form"
+              hint="Counts the recipient as “submitted data”."
+              checked={capture}
+              onChange={setCapture}
+            />
+            <Checkbox
+              label="Also store submitted passwords"
+              hint="Off: password fields are discarded and only the other fields are kept."
+              checked={capture && capturePasswords}
+              onChange={setCapturePasswords}
+              disabled={!capture}
+            />
+            <Checkbox
+              label="Show the awareness page after the form is submitted"
+              hint="The “this was a simulation” page. Takes precedence over the redirect."
+              checked={awareness}
+              onChange={setAwareness}
+            />
+          </div>
+          <Field label="Redirect after submitting" hint="Optional address the recipient is sent to afterwards.">
+            <input
+              className={`${inputClass} font-mono`}
+              value={redirect}
+              onChange={(e) => setRedirect(e.target.value)}
+              placeholder="https://"
+              disabled={awareness}
+            />
+          </Field>
+        </>
+      }
+      right={
+        <PreviewPane
+          html={pane === 'page' ? html : awarenessHtml}
+          title="Page preview"
+          note="Scripts, links and forms are disabled in the preview."
+        />
+      }
+    />
+  )
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}

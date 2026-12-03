@@ -17,6 +17,7 @@ const updates: { version: string; items: string[] }[] = [
   {
     version: 'December 2026',
     items: [
+      'Email templates and landing pages can be written and edited in the dashboard, with a live preview.',
       'Campaigns can be created, scheduled and deleted in the dashboard.',
       'New Recipients page: groups with manual entry, pasted lists and CSV import.',
       'New Settings page: sending profiles with test email, reporting mailbox (IMAP), webhooks, password and API key.',
@@ -52,7 +53,8 @@ export default function Guide() {
             <li>
               <strong>Template and landing page.</strong> Under <Link to="/library">Templates</Link>, open a scenario,
               look at the preview and choose <em>Import scenario</em>. You get your own copy of the email and, where
-              the scenario has one, of the landing page.
+              the scenario has one, of the landing page. Under <em>My email templates</em> and{' '}
+              <em>My landing pages</em> you can edit these copies or write your own from scratch, with a live preview.
             </li>
             <li>
               <strong>Campaign.</strong> Under <Link to="/campaigns?new=1">Campaigns → New campaign</Link>, pick the
@@ -116,7 +118,6 @@ export default function Guide() {
               GoPhish&apos;s &ldquo;Users &amp; Groups&rdquo; is called <em>Recipients</em> here, and &ldquo;Sending
               Profiles&rdquo; live under <em>Settings</em>.
             </li>
-            <li>Email templates and landing pages are previewed here but not yet edited in the dashboard; use the API for that.</li>
           </ul>
         </DocSection>
 
