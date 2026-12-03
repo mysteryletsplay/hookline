@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { campaignsApi, type CampaignSummary } from '../lib/api'
 import { useAuth } from '../context/useAuth'
+import { Button, PageHeader } from '../components/ui'
 
 function StatCard({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+    <div className="rounded-lg border border-slate-800 bg-slate-900 p-5">
       <p className="text-sm text-slate-400">{label}</p>
       <p className="mt-1 text-2xl font-semibold text-slate-50">{value}</p>
     </div>
@@ -50,12 +51,15 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-50">Dashboard</h1>
-        <p className="mt-1 text-slate-400">
-          Welcome back, {user?.username} · {user?.organization?.name ?? 'your organization'}
-        </p>
-      </div>
+      <PageHeader
+        title="Dashboard"
+        description={`${user?.organization?.name ?? 'Your organization'} · signed in as ${user?.username}`}
+        actions={
+          <Link to="/campaigns?new=1">
+            <Button>New campaign</Button>
+          </Link>
+        }
+      />
 
       {error && (
         <div className="rounded-lg border border-red-900 bg-red-950/50 px-4 py-3 text-sm text-red-300">
@@ -70,23 +74,23 @@ export default function Dashboard() {
       </div>
 
       {!loading && campaigns.length > 0 && (
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+        <div className="rounded-lg border border-slate-800 bg-slate-900 p-5">
           <h2 className="mb-4 font-medium text-slate-200">Funnel across all campaigns</h2>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={funnelData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="stage" stroke="#94a3b8" />
-                <YAxis stroke="#94a3b8" allowDecimals={false} />
-                <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #1e293b' }} />
-                <Bar dataKey="count" fill="#6366f1" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#232528" />
+                <XAxis dataKey="stage" stroke="#979ca4" />
+                <YAxis stroke="#979ca4" allowDecimals={false} />
+                <Tooltip contentStyle={{ background: '#141517', border: '1px solid #232528' }} />
+                <Bar dataKey="count" fill="#ee6a22" radius={[4, 4, 0, 0]} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
       )}
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900">
+      <div className="rounded-lg border border-slate-800 bg-slate-900">
         <div className="border-b border-slate-800 px-5 py-3">
           <h2 className="font-medium text-slate-200">Recent campaigns</h2>
         </div>

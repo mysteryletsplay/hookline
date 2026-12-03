@@ -20,6 +20,13 @@ services:
     expose:
       - "3333"   # admin REST API (behind nginx /api)
       - "8080"   # phishing + tracking server (behind nginx)
+    # Healthy once migrations have run and the phishing server answers.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/robots.txt"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
     networks: [hookline]
 
@@ -31,6 +38,12 @@ services:
         VITE_API_BASE: ${VITE_API_BASE:-/api}
     expose:
       - "80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
     restart: unless-stopped
     networks: [hookline]
 
@@ -39,7 +52,7 @@ services:
   # placeholder (browsers will warn — that's expected before step 3 of
   # docs/setup.md).
   tls-init:
-    image: certbot/certbot:latest
+    image: certbot/certbot:v5.10.0
     volumes:
       - certbot-conf:/etc/letsencrypt:rw
     environment:
@@ -62,9 +75,9 @@ services:
     image: nginx:1.27-alpine
     depends_on:
       backend:
-        condition: service_started
+        condition: service_healthy
       frontend:
-        condition: service_started
+        condition: service_healthy
       tls-init:
         condition: service_completed_successfully
     ports:
@@ -82,7 +95,7 @@ services:
     networks: [hookline]
 
   certbot:
-    image: certbot/certbot:latest
+    image: certbot/certbot:v5.10.0
     volumes:
       - certbot-www:/var/www/certbot:rw
       - certbot-conf:/etc/letsencrypt:rw

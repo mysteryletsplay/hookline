@@ -1,94 +1,164 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { organizationsApi, type Organization, ApiError } from '../lib/api'
+import { useState, type FormEvent } from 'react'
+import { organizationsApi, type Organization } from '../lib/api'
+import { errorMessage, useLoad } from '../lib/useLoad'
+import { Alert, Button, ConfirmDialog, Dialog, Field, PageHeader, Table, inputClass } from '../components/ui'
+import { formatDate } from '../lib/format'
 
 export default function Organizations() {
-  const [orgs, setOrgs] = useState<Organization[]>([])
-  const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [newName, setNewName] = useState('')
-  const [creating, setCreating] = useState(false)
+  const { data: orgs, error, loading, reload } = useLoad(organizationsApi.list, [] as Organization[])
+  const [editing, setEditing] = useState<Organization | 'new' | null>(null)
+  const [deleting, setDeleting] = useState<Organization | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
 
-  function refresh() {
-    organizationsApi
-      .list()
-      .then(setOrgs)
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false))
-  }
-
-  useEffect(refresh, [])
-
-  async function handleCreate(e: FormEvent) {
-    e.preventDefault()
-    if (!newName.trim()) return
-    setCreating(true)
-    setError(null)
+  async function handleDelete() {
+    if (!deleting) return
+    setBusy(true)
+    setDeleteError(null)
     try {
-      await organizationsApi.create({ name: newName.trim() })
-      setNewName('')
-      refresh()
+      await organizationsApi.remove(deleting.id)
+      setDeleting(null)
+      reload()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to create organization')
+      setDeleteError(errorMessage(err, 'Could not delete the organization'))
     } finally {
-      setCreating(false)
+      setBusy(false)
     }
   }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-50">Organizations</h1>
-        <p className="mt-1 text-sm text-slate-400">Super Admin only.</p>
-      </div>
+      <PageHeader
+        title="Organizations"
+        description="Tenants of this HookLine instance. Each has its own users, campaigns and data."
+        actions={<Button onClick={() => setEditing('new')}>New organization</Button>}
+      />
+      {error && <Alert>{error}</Alert>}
 
-      <form onSubmit={handleCreate} className="flex gap-2">
-        <input
-          type="text"
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-          placeholder="New organization name"
-          className="flex-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-slate-100 outline-none focus:border-indigo-500"
-        />
-        <button
-          type="submit"
-          disabled={creating}
-          className="rounded-lg bg-indigo-600 px-4 py-2 font-medium text-white transition hover:bg-indigo-500 disabled:opacity-50"
-        >
-          Create
-        </button>
-      </form>
-
-      {error && (
-        <div className="rounded-lg border border-red-900 bg-red-950/50 px-4 py-3 text-sm text-red-300">{error}</div>
-      )}
-
-      <div className="overflow-hidden rounded-xl border border-slate-800">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-slate-900 text-slate-400">
+      <Table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Slug</th>
+            <th>Created</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {loading && (
             <tr>
-              <th className="px-4 py-3 font-medium">Name</th>
-              <th className="px-4 py-3 font-medium">Slug</th>
-              <th className="px-4 py-3 font-medium">Created</th>
+              <td colSpan={4} className="text-slate-500">
+                Loading…
+              </td>
             </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800 bg-slate-950">
-            {loading && (
-              <tr>
-                <td className="px-4 py-4 text-slate-500" colSpan={3}>
-                  Loading…
-                </td>
-              </tr>
-            )}
-            {orgs.map((o) => (
-              <tr key={o.id}>
-                <td className="px-4 py-3 text-slate-200">{o.name}</td>
-                <td className="px-4 py-3 text-slate-400">{o.slug}</td>
-                <td className="px-4 py-3 text-slate-400">{new Date(o.created_date).toLocaleDateString()}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )}
+          {orgs.map((o) => (
+            <tr key={o.id}>
+              <td className="font-medium text-slate-100">{o.name}</td>
+              <td className="font-mono text-xs text-slate-400">{o.slug}</td>
+              <td className="text-slate-400">{formatDate(o.created_date)}</td>
+              <td className="text-right whitespace-nowrap">
+                <Button variant="ghost" size="sm" onClick={() => setEditing(o)}>
+                  Rename
+                </Button>
+                {o.slug !== 'default' && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setDeleteError(null)
+                      setDeleting(o)
+                    }}
+                  >
+                    Delete
+                  </Button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+
+      {editing && (
+        <OrganizationDialog
+          org={editing === 'new' ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null)
+            reload()
+          }}
+        />
+      )}
+      {deleting && (
+        <ConfirmDialog
+          title="Delete organization"
+          text={
+            <>
+              Delete <strong className="text-slate-100">{deleting.name}</strong>? An organization that still has users
+              cannot be deleted.
+            </>
+          }
+          confirmLabel="Delete"
+          busy={busy}
+          error={deleteError}
+          onConfirm={handleDelete}
+          onClose={() => setDeleting(null)}
+        />
+      )}
     </div>
+  )
+}
+
+function OrganizationDialog({
+  org,
+  onClose,
+  onSaved,
+}: {
+  org: Organization | null
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const [name, setName] = useState(org?.name ?? '')
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (!name.trim()) {
+      setError('Enter a name for the organization.')
+      return
+    }
+    setSaving(true)
+    setError(null)
+    try {
+      if (org) {
+        await organizationsApi.update(org.id, { name: name.trim() })
+      } else {
+        await organizationsApi.create({ name: name.trim() })
+      }
+      onSaved()
+    } catch (err) {
+      setError(errorMessage(err, 'Could not save the organization'))
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog title={org ? 'Rename organization' : 'New organization'} size="sm" onClose={onClose}>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <Field label="Name" hint={org ? undefined : 'The slug is derived from the name.'}>
+          <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+        </Field>
+        {error && <Alert>{error}</Alert>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? 'Saving…' : org ? 'Save' : 'Create organization'}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   )
 }

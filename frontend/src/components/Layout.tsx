@@ -1,63 +1,197 @@
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/useAuth'
+import Logo from './Logo'
+
+function Icon({ children }: { children: ReactNode }) {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      {children}
+    </svg>
+  )
+}
+
+const icons = {
+  dashboard: <path d="M2 2h5v6H2zM9 2h5v3H9zM9 7h5v7H9zM2 10h5v4H2z" />,
+  campaigns: <path d="M2 4l6 4.5L14 4M2 3.5h12v9H2z" />,
+  recipients: <path d="M1.5 13c0-2.2 1.8-3.5 4-3.5s4 1.300 4 3.500M5.500 7a2.200 2.200 0 100-4.400 2.200 2.200 0 000 4.400zM10.500 9.500c2.200 0 4 1.300 4 3.500M10.500 7a2.200 2.200 0 000-4.400" />,
+  templates: <path d="M3 1.500h7l3 3v10H3zM10 1.500v3h3M5.500 8h5M5.500 10.500h5" />,
+  users: <path d="M3 13.500c0-2.500 2.200-4 5-4s5 1.500 5 4M8 7.500a2.800 2.800 0 100-5.600 2.800 2.800 0 000 5.600z" />,
+  organizations: <path d="M2 14V4.500l5-2.500v12M7 6.500h7V14M1 14h14M4 6.500h1M4 9h1M4 11.500h1M10 9h1M10 11.500h1" />,
+  guide: <path d="M8 3.500C6.500 2.500 4.500 2.200 2 2.500v10c2.500-.300 4.500 0 6 1 1.500-1 3.500-1.300 6-1v-10c-2.500-.300-4.500 0-6 1zM8 3.500v10" />,
+  api: <path d="M5.500 4.500L2 8l3.500 3.500M10.500 4.500L14 8l-3.500 3.500M9 3l-2 10" />,
+  settings: (
+    <path d="M8 10.200a2.200 2.200 0 100-4.400 2.200 2.200 0 000 4.400zM8 1.500v1.800M8 12.700v1.800M1.500 8h1.800M12.700 8h1.800M3.400 3.400l1.300 1.300M11.300 11.300l1.300 1.300M3.400 12.600l1.300-1.300M11.300 4.700l1.300-1.300" />
+  ),
+}
 
 const navItemClass = ({ isActive }: { isActive: boolean }) =>
-  `block rounded-lg px-3 py-2 text-sm font-medium transition ${
-    isActive ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+  `relative flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition ${
+    isActive
+      ? 'bg-slate-800 font-medium text-slate-50 before:absolute before:inset-y-1.5 before:-left-3 before:w-0.5 before:rounded before:bg-indigo-500'
+      : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100'
   }`
 
-export default function Layout() {
-  const { user, isSuperAdmin, isOrgAdmin, logout } = useAuth()
-  const navigate = useNavigate()
+function NavSection({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <p className="mb-1 px-2.5 text-[11px] font-medium uppercase tracking-widest text-slate-600">{label}</p>
+      <div className="flex flex-col gap-0.5">{children}</div>
+    </div>
+  )
+}
 
-  function handleLogout() {
+/** The signed-in account at the bottom of the sidebar; opens the account menu. */
+function AccountMenu() {
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    function onPointer(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onPointer)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  function signOut() {
     logout()
     navigate('/login')
   }
 
+  const itemClass =
+    'flex w-full items-center rounded px-2.5 py-1.5 text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-slate-50'
+
   return (
-    <div className="flex min-h-screen bg-slate-950 text-slate-100">
-      <aside className="flex w-60 flex-col border-r border-slate-800 bg-slate-900 p-4">
-        <div className="mb-8 flex items-center gap-2 px-2">
-          <span className="text-xl">🎣</span>
-          <span className="text-lg font-semibold">HookLine</span>
-        </div>
-        <nav className="flex flex-1 flex-col gap-1">
-          <NavLink to="/" className={navItemClass} end>
-            Dashboard
-          </NavLink>
-          <NavLink to="/campaigns" className={navItemClass}>
-            Campaigns
-          </NavLink>
-          <NavLink to="/library" className={navItemClass}>
-            Template Library
-          </NavLink>
-          {isOrgAdmin && (
-            <NavLink to="/users" className={navItemClass}>
-              Users
-            </NavLink>
-          )}
-          {isSuperAdmin && (
-            <NavLink to="/organizations" className={navItemClass}>
-              Organizations
-            </NavLink>
-          )}
-        </nav>
-        <div className="mt-auto border-t border-slate-800 pt-4">
-          <p className="truncate px-2 text-sm text-slate-400">{user?.username}</p>
-          <p className="truncate px-2 text-xs text-slate-500">
-            {user?.role?.name} · {user?.organization?.name ?? 'Organization'}
-          </p>
+    <div ref={ref} className="relative">
+      {open && (
+        <div
+          role="menu"
+          className="absolute bottom-full left-0 right-0 mb-2 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-2xl"
+        >
           <button
-            onClick={handleLogout}
-            className="mt-2 w-full rounded-lg px-3 py-2 text-left text-sm text-slate-400 hover:bg-slate-800 hover:text-white"
+            role="menuitem"
+            className={itemClass}
+            onClick={() => {
+              setOpen(false)
+              navigate('/settings?tab=account')
+            }}
           >
+            Account &amp; password
+          </button>
+          <button role="menuitem" className={itemClass} onClick={signOut}>
+            Switch account
+          </button>
+          <div className="my-1 border-t border-slate-800" />
+          <button role="menuitem" className={itemClass.replace('text-slate-300', 'text-red-300').replace('hover:text-slate-50', 'hover:text-red-200')} onClick={signOut}>
             Sign out
           </button>
         </div>
+      )}
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left transition hover:bg-slate-800"
+      >
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-slate-800 font-mono text-xs font-semibold uppercase text-slate-200">
+          {user?.username.slice(0, 2)}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-slate-100">{user?.username}</span>
+          <span className="block truncate text-xs text-slate-500">
+            {user?.role?.name} · {user?.organization?.name ?? 'Organization'}
+          </span>
+        </span>
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" className="shrink-0 text-slate-500">
+          <path d="M3 7.500L6 4.500l3 3" />
+        </svg>
+      </button>
+    </div>
+  )
+}
+
+export default function Layout() {
+  const { isSuperAdmin, isOrgAdmin } = useAuth()
+
+  return (
+    <div className="flex min-h-screen bg-slate-950 text-slate-100">
+      <aside className="sticky top-0 flex h-screen w-56 shrink-0 flex-col border-r border-slate-800 bg-slate-900 px-3 py-4">
+        <div className="mb-6 flex items-center gap-2 px-2.5">
+          <Logo />
+          <span className="text-[15px] font-semibold tracking-tight">HookLine</span>
+        </div>
+        <nav className="flex flex-1 flex-col gap-5 overflow-y-auto">
+          <NavSection label="Simulate">
+            <NavLink to="/" className={navItemClass} end>
+              <Icon>{icons.dashboard}</Icon>Dashboard
+            </NavLink>
+            <NavLink to="/campaigns" className={navItemClass}>
+              <Icon>{icons.campaigns}</Icon>Campaigns
+            </NavLink>
+            <NavLink to="/recipients" className={navItemClass}>
+              <Icon>{icons.recipients}</Icon>Recipients
+            </NavLink>
+            <NavLink to="/library" className={navItemClass}>
+              <Icon>{icons.templates}</Icon>Templates
+            </NavLink>
+          </NavSection>
+          <NavSection label="Manage">
+            {isOrgAdmin && (
+              <NavLink to="/users" className={navItemClass}>
+                <Icon>{icons.users}</Icon>Users
+              </NavLink>
+            )}
+            {isSuperAdmin && (
+              <NavLink to="/organizations" className={navItemClass}>
+                <Icon>{icons.organizations}</Icon>Organizations
+              </NavLink>
+            )}
+            <NavLink to="/settings" className={navItemClass}>
+              <Icon>{icons.settings}</Icon>Settings
+            </NavLink>
+          </NavSection>
+          <NavSection label="Help">
+            <NavLink to="/docs/guide" className={navItemClass}>
+              <Icon>{icons.guide}</Icon>User Guide
+            </NavLink>
+            <NavLink to="/docs/api" className={navItemClass}>
+              <Icon>{icons.api}</Icon>API Documentation
+            </NavLink>
+          </NavSection>
+        </nav>
+        <div className="border-t border-slate-800 pt-3">
+          <AccountMenu />
+        </div>
       </aside>
-      <main className="flex-1 overflow-y-auto p-8">
-        <Outlet />
+      <main className="min-w-0 flex-1 px-8 py-7">
+        <div className="mx-auto max-w-6xl">
+          <Suspense fallback={<p className="text-sm text-slate-400">Loading…</p>}>
+            <Outlet />
+          </Suspense>
+        </div>
       </main>
     </div>
   )
