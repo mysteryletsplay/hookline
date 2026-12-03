@@ -6,11 +6,11 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/gorilla/mux"
 	"github.com/hookline/hookline/internal/auth"
 	ctx "github.com/hookline/hookline/internal/context"
 	log "github.com/hookline/hookline/internal/logger"
 	"github.com/hookline/hookline/internal/models"
-	"github.com/gorilla/mux"
 	"github.com/jinzhu/gorm"
 )
 
@@ -64,6 +64,16 @@ func (ur *userRequest) Validate(existingUser *models.User) error {
 	return nil
 }
 
+// forViewer returns u as it may be shown to viewer. An API key is a full
+// credential for its account, so it is only ever returned to the account
+// itself; an administrator listing or editing other users gets it blanked.
+func forViewer(u models.User, viewer models.User) models.User {
+	if u.Id != viewer.Id {
+		u.ApiKey = ""
+	}
+	return u
+}
+
 // Users contains functions to retrieve a list of existing users or create a
 // new user. Users with the ModifySystem permission can view and create
 // users. The scope of "all users" depends on the caller's role: a Super
@@ -88,6 +98,9 @@ func (as *Server) Users(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 			return
 		}
+		for i := range us {
+			us[i] = forViewer(us[i], currentUser)
+		}
 		JSONResponse(w, us, http.StatusOK)
 		return
 	case r.Method == "POST":
@@ -100,6 +113,13 @@ func (as *Server) Users(w http.ResponseWriter, r *http.Request) {
 		err = ur.Validate(nil)
 		if err != nil {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusBadRequest)
+			return
+		}
+		// Only a Super Admin may create another Super Admin. Without this
+		// an Org Admin could mint an account that crosses every
+		// organization boundary.
+		if ur.Role == models.RoleSuperAdmin && !isSuperAdmin {
+			JSONResponse(w, models.Response{Success: false, Message: ErrInsufficientPermission.Error()}, http.StatusForbidden)
 			return
 		}
 		err = auth.CheckPasswordPolicy(ur.Password)
@@ -144,7 +164,7 @@ func (as *Server) Users(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 			return
 		}
-		JSONResponse(w, user, http.StatusOK)
+		JSONResponse(w, forViewer(user, currentUser), http.StatusOK)
 		return
 	}
 }
@@ -187,6 +207,14 @@ func (as *Server) User(w http.ResponseWriter, r *http.Request) {
 				JSONResponse(w, models.Response{Success: false, Message: http.StatusText(http.StatusForbidden)}, http.StatusForbidden)
 				return
 			}
+			// A Super Admin outranks an Org Admin even when both sit in
+			// the same organization (the bootstrap account lives in the
+			// default one), so it can't be read, edited, locked or deleted
+			// from below.
+			if target.Role.Slug == models.RoleSuperAdmin {
+				JSONResponse(w, models.Response{Success: false, Message: http.StatusText(http.StatusForbidden)}, http.StatusForbidden)
+				return
+			}
 		}
 	}
 	existingUser, err := models.GetUser(id)
@@ -196,7 +224,7 @@ func (as *Server) User(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.Method == "GET":
-		JSONResponse(w, existingUser, http.StatusOK)
+		JSONResponse(w, forViewer(existingUser, currentUser), http.StatusOK)
 	case r.Method == "DELETE":
 		err = models.DeleteUser(id)
 		if err != nil {
@@ -295,6 +323,6 @@ func (as *Server) User(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 			return
 		}
-		JSONResponse(w, existingUser, http.StatusOK)
+		JSONResponse(w, forViewer(existingUser, currentUser), http.StatusOK)
 	}
 }

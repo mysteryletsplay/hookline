@@ -12,21 +12,27 @@ const STORAGE_KEY = 'hookline_api_key'
 
 export class ApiError extends Error {
   status: number
-  constructor(message: string, status: number) {
+  // Set by POST /api/login when the credentials were right but the account
+  // has to choose a new password before it gets an API key.
+  passwordChangeRequired: boolean
+  constructor(message: string, status: number, passwordChangeRequired = false) {
     super(message)
     this.status = status
+    this.passwordChangeRequired = passwordChangeRequired
   }
 }
 
+// sessionStorage, not localStorage: the key is a full-access credential, so
+// it should not outlive the tab.
 export function getStoredApiKey(): string | null {
-  return localStorage.getItem(STORAGE_KEY)
+  return sessionStorage.getItem(STORAGE_KEY)
 }
 
 export function setStoredApiKey(key: string | null): void {
   if (key) {
-    localStorage.setItem(STORAGE_KEY, key)
+    sessionStorage.setItem(STORAGE_KEY, key)
   } else {
-    localStorage.removeItem(STORAGE_KEY)
+    sessionStorage.removeItem(STORAGE_KEY)
   }
 }
 
@@ -42,7 +48,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const data = text ? JSON.parse(text) : null
   if (!res.ok) {
     const message = data?.message || data?.Message || `Request failed with status ${res.status}`
-    throw new ApiError(message, res.status)
+    throw new ApiError(message, res.status, data?.password_change_required === true)
   }
   return data as T
 }
@@ -99,6 +105,7 @@ export interface Organization {
 export interface User {
   id: number
   username: string
+  // Only filled in for the signed-in account itself; empty for every other user.
   api_key: string
   role: Role
   organization?: Organization
@@ -204,11 +211,18 @@ export interface LoginResponse {
   success: boolean
   message: string
   api_key?: string
+  password_change_required?: boolean
   user?: User
 }
 
-export async function login(username: string, password: string): Promise<User> {
-  const res = await request<LoginResponse>('/login', { method: 'POST', body: JSON.stringify({ username, password }) })
+// newPassword is only sent when the server asked for it (ApiError with
+// passwordChangeRequired set): the account then gets the new password and
+// its API key in one step.
+export async function login(username: string, password: string, newPassword?: string): Promise<User> {
+  const res = await request<LoginResponse>('/login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password, new_password: newPassword }),
+  })
   if (!res.success || !res.api_key || !res.user) {
     throw new ApiError(res.message || 'Login failed', 401)
   }

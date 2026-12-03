@@ -82,20 +82,26 @@ func PutUser(u *User) error {
 	return err
 }
 
-// EnsureEnoughAdmins ensures that there is more than one user account in
-// HookLine with the Admin role. This function is meant to be called before
-// modifying a user account with the Admin role in a non-revokable way.
+// EnsureEnoughAdmins ensures that removing or demoting one Admin account
+// still leaves somebody able to administer HookLine: another Admin, or a
+// Super Admin (who holds every Admin permission). This function is meant to
+// be called before modifying a user account with the Admin role in a
+// non-revokable way.
 func EnsureEnoughAdmins() error {
-	role, err := GetRoleBySlug(RoleAdmin)
+	admin, err := GetRoleBySlug(RoleAdmin)
 	if err != nil {
 		return err
 	}
-	var adminCount int
-	err = db.Model(&User{}).Where("role_id=?", role.ID).Count(&adminCount).Error
+	superAdmin, err := GetRoleBySlug(RoleSuperAdmin)
 	if err != nil {
 		return err
 	}
-	if adminCount == 1 {
+	var count int
+	err = db.Model(&User{}).Where("role_id IN (?)", []int64{admin.ID, superAdmin.ID}).Count(&count).Error
+	if err != nil {
+		return err
+	}
+	if count <= 1 {
 		return ErrModifyingOnlyAdmin
 	}
 	return nil

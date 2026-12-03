@@ -22,7 +22,11 @@ jobs:
           go-version: "1.24"
           cache: true
       - name: Build
-        run: go build ./...
+        run: |
+          go build ./...
+          # Named explicitly: if the entrypoint package is ever missing from
+          # the repository again, "./..." would still pass without it.
+          go build -o /dev/null ./cmd/hookline
       - name: Test
         run: go test ./...
       - name: Vet
@@ -54,6 +58,7 @@ jobs:
       contents: read
       packages: write
     strategy:
+      fail-fast: false
       matrix:
         component: [backend, frontend]
     steps:
@@ -74,7 +79,50 @@ jobs:
             type=ref,event=branch
             type=semver,pattern={{version}}
             type=sha
-      - name: Build & push
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.${{ matrix.component }}
+          load: true
+          tags: hookline-${{ matrix.component }}:ci
+      # A built image is not a working image: start it and talk to it before
+      # anything gets pushed.
+      - name: Smoke test (backend)
+        if: matrix.component == 'backend'
+        run: |
+          docker run -d --name smoke -p 3333:3333 -p 8080:8080 \
+            -e HOOKLINE_INITIAL_ADMIN_PASSWORD=ci-smoke-password-1 hookline-backend:ci
+          for i in $(seq 1 30); do
+            curl -fsS -o /dev/null http://localhost:8080/robots.txt && break
+            sleep 1
+          done
+          docker logs smoke
+          # The bootstrap password is temporary: the first login is refused
+          # until a new password is supplied along with it.
+          curl -sS -X POST http://localhost:3333/api/login \
+            -H 'Content-Type: application/json' \
+            -d '{"username":"admin","password":"ci-smoke-password-1"}' | grep -q '"password_change_required": *true'
+          curl -fsS -X POST http://localhost:3333/api/login \
+            -H 'Content-Type: application/json' \
+            -d '{"username":"admin","password":"ci-smoke-password-1","new_password":"ci-smoke-password-2"}' | grep -q '"success": *true'
+          curl -fsS -X POST http://localhost:3333/api/login \
+            -H 'Content-Type: application/json' \
+            -d '{"username":"admin","password":"ci-smoke-password-2"}' | grep -q '"success": *true'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3333/api/campaigns/)" = 401
+          # The database has to live in the volume, not next to the binary.
+          docker exec smoke test -s /data/hookline.db
+      - name: Smoke test (frontend)
+        if: matrix.component == 'frontend'
+        run: |
+          docker run -d --name smoke -p 8081:80 hookline-frontend:ci
+          for i in $(seq 1 15); do
+            curl -fsS -o /dev/null http://localhost:8081/ && break
+            sleep 1
+          done
+          curl -fsS http://localhost:8081/ | grep -q '<title>HookLine</title>'
+          curl -fsS http://localhost:8081/campaigns/1 | grep -q '<title>HookLine</title>'
+      - name: Push
         uses: docker/build-push-action@v6
         with:
           context: .

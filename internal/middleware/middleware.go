@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/gorilla/csrf"
 	ctx "github.com/hookline/hookline/internal/context"
 	"github.com/hookline/hookline/internal/models"
-	"github.com/gorilla/csrf"
 )
 
 // CSRFExemptPrefixes are a list of routes that are exempt from CSRF protection
@@ -100,6 +100,12 @@ func RequireAPIKey(handler http.Handler) http.Handler {
 		u, err := models.GetUserByAPIKey(ak)
 		if err != nil {
 			JSONError(w, http.StatusUnauthorized, "Invalid API Key")
+			return
+		}
+		// Locking an account has to cut off its API key too, not just
+		// the password login.
+		if u.AccountLocked {
+			JSONError(w, http.StatusUnauthorized, "Account locked")
 			return
 		}
 		r = ctx.Set(r, "user", u)

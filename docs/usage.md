@@ -10,7 +10,7 @@ HookLine layers three roles on top of its multi-tenant hierarchy
 | Role (slug)                  | Scope                                                                                          |
 |-------------------------------|-------------------------------------------------------------------------------------------------|
 | Super Admin (`super_admin`)  | Global. Can create/rename/delete any organization, and do everything an Org Admin can do, in any organization. |
-| Org Admin (`admin`)          | Scoped to their own organization. Can manage every user, campaign, group, template, page, and sending profile belonging to other users *within that organization* — not other organizations. |
+| Org Admin (`admin`)          | Scoped to their own organization. Can manage its users (but not a Super Admin, and cannot grant the Super Admin role) and can view, export, complete and delete every campaign run by its members — never those of other organizations. Groups, templates, pages and sending profiles stay private to the user who created them. |
 | User (`user`)                | Can create, manage, and view their own objects and campaigns only (unchanged from upstream GoPhish). |
 
 The very first account created on a fresh install (`admin` / bootstrap
@@ -18,6 +18,21 @@ password from the log, or `HOOKLINE_INITIAL_ADMIN_PASSWORD`) is a **Super
 Admin** in the **Default Organization**. Use `POST /api/organizations`
 (Super Admin only) to create additional organizations, then create an Org
 Admin user inside each one.
+
+A few things are deliberately stricter than upstream GoPhish:
+
+- **First sign-in.** The bootstrap password is temporary. The first login
+  (dashboard or `POST /api/login`) is only accepted together with a new
+  password; the dashboard asks for it automatically.
+- **Login throttling.** Repeated attempts on one username are limited to
+  about five per minute.
+- **API keys.** A user's API key is only ever returned to that user. An
+  administrator listing or editing other accounts sees an empty `api_key`.
+  Locking an account also disables its API key.
+- **Webhooks** are instance-wide (they receive the events of every
+  organization), so only a Super Admin can manage them.
+- **SMTP passwords** are not included in campaign responses; they are only
+  readable through the sending-profile endpoints of the user who owns them.
 
 Each user belongs to exactly one organization (`organization_id`); a
 campaign/group/template/page/sending-profile is scoped transitively through
@@ -38,6 +53,13 @@ always used:
 3. **Sending profile** — configure the SMTP sender
 4. **Campaign** — tie a template, page, group, and sending profile together,
    with an immediate or scheduled launch date
+
+With the Docker deployment, set the campaign's **URL** to
+`https://<DOMAIN>/landing`. nginx only forwards `/landing`, `/track` and
+`/report` to the phishing server (everything else on the domain is the
+dashboard), and it serves those paths with a sandboxing
+`Content-Security-Policy`, so a landing page's scripts cannot read the
+dashboard's session even though both share the domain.
 
 Once launched, progress and results are viewable in the dashboard
 (`Campaigns` → a campaign's detail page).

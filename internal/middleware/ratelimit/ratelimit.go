@@ -80,7 +80,7 @@ func NewPostLimiter(opts ...PostLimiterOption) *PostLimiter {
 }
 
 func (limiter *PostLimiter) pollCleanup() {
-	ticker := time.NewTicker(time.Duration(limiter.cleanupInterval) * time.Second)
+	ticker := time.NewTicker(limiter.cleanupInterval)
 	for range ticker.C {
 		limiter.Cleanup()
 	}
@@ -121,6 +121,13 @@ func (limiter *PostLimiter) allow(ip string) bool {
 	defer limiter.Unlock()
 	bucket.lastSeen = time.Now()
 	return bucket.limiter.Allow()
+}
+
+// Allow reports whether another request for the given key fits within the
+// rate limit, and counts it if so. It lets callers limit on something other
+// than the remote address alone (e.g. address plus login name).
+func (limiter *PostLimiter) Allow(key string) bool {
+	return limiter.allow(key)
 }
 
 // Limit enforces the configured rate limit for POST requests.

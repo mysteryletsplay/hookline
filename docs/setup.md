@@ -12,8 +12,13 @@
 
 ## 1. Configure
 
+All commands below are run from the repository root (where `docker-compose.yml` and `.env` live).
+
 ```bash
 cp .env.example .env
+```
+
+```bash
 openssl rand -base64 32          # paste into HOOKLINE_ENCRYPTION_KEY
 ```
 
@@ -21,12 +26,12 @@ Edit `.env`:
 
 | Variable                                                        | Notes                                                        |
 |------------------------------------------------------------------|--------------------------------------------------------------|
-| `DOMAIN` / `PUBLIC_URL`                                           | Your phishing/tracking domain                               |
+| `DOMAIN`                                                          | The domain the stack is served on (required)                 |
 | `CERTBOT_EMAIL`                                                   | Let's Encrypt contact address                               |
 | `CERTBOT_STAGING`                                                 | Keep `1` while testing; set `0` for real certs              |
 | `HOOKLINE_ENCRYPTION_KEY`                                         | 32-byte base64 AES-256-GCM key — **back this up**. Optional: leave empty to store sensitive fields in plaintext (upstream GoPhish behavior). |
-| `HOOKLINE_INITIAL_ADMIN_PASSWORD` / `HOOKLINE_INITIAL_ADMIN_API_TOKEN` | Pin the bootstrap super-admin's password/API key (first run only); leave empty to have a one-time password generated and printed to the log |
-| `DB_NAME` / `DB_PATH`                                             | `sqlite3` (default) or `mysql`                               |
+| `HOOKLINE_INITIAL_ADMIN_PASSWORD` / `HOOKLINE_INITIAL_ADMIN_API_TOKEN` | Pin the bootstrap super-admin's temporary password / API key (first run only); leave the password empty to have one generated and printed to the backend log |
+| `HOOKLINE_DB_NAME` / `HOOKLINE_DB_PATH`                           | Leave empty for SQLite in the `hookline-db` volume; see "MySQL instead of SQLite" below |
 
 > Losing `HOOKLINE_ENCRYPTION_KEY` makes all encrypted fields permanently unrecoverable — there is no
 > recovery path, by design (otherwise the key wouldn't be protecting anything). Back it up somewhere
@@ -45,39 +50,66 @@ the very first write; there's nothing else to do.
 the one-time backfill so data written before the key existed gets encrypted too:
 
 ```bash
-docker compose exec backend /app/hookline migrate-encryption --dry-run --config=/app/config.json
-docker compose exec backend /app/hookline migrate-encryption --config=/app/config.json
+docker compose exec backend /app/hookline migrate-encryption --dry-run
+```
+
+```bash
+docker compose exec backend /app/hookline migrate-encryption
 ```
 
 The `--dry-run` pass only reports counts; nothing is written until you drop that flag. It's
 safe to re-run — rows that are already encrypted (or empty) are skipped every time.
 
-> **Current gap:** the Docker image doesn't yet generate `/app/config.json` from `.env`
-> automatically (tracked separately — see the repo's known-gaps notes). Until that lands,
-> run `hookline` and `hookline migrate-encryption` with an explicit `--config` pointing at
-> a real `config.json` (e.g. mount one into the container, or run the binary directly on
-> the host against your `DB_PATH`). `HOOKLINE_ENCRYPTION_KEY` itself works today regardless —
-> only the *path to config.json* needs to be supplied by hand for now.
+The backend checks the key when it starts and **refuses to start** if the key is malformed,
+if the database already holds encrypted values but no key is set, or if the key is not the
+one that data was encrypted with. That is intentional: running on anyway would mean
+campaigns that cannot be loaded and captured events that are silently not stored.
 
 ## 2. Launch
 
 ```bash
-cd docker
 docker compose up -d
 ```
+
+The stack answers on `https://<DOMAIN>/` straight away, using a **self-signed placeholder
+certificate** (your browser will warn about it) until step 3 has issued a real one.
 
 ## 3. Issue TLS certificate (first run)
 
 ```bash
-./certbot/init-letsencrypt.sh
+./docker/certbot/init-letsencrypt.sh
 ```
 
-Once you've confirmed staging certs work, set `CERTBOT_STAGING=0` in `.env`, remove the
-staging cert, and re-run the script for a trusted certificate.
+The script requests the certificate over HTTP-01 and restarts nginx so it picks the new
+certificate up. Once you've confirmed staging certs work, set `CERTBOT_STAGING=0` in `.env`
+and re-run the script for a trusted certificate. Renewal is automatic (the `certbot`
+service renews, nginx reloads every six hours).
 
 ## 4. Log in
 
-Open `https://<DOMAIN>/` and sign in with the super-admin credentials from `.env`.
+Open `https://<DOMAIN>/` and sign in as **`admin`** with the password from
+`HOOKLINE_INITIAL_ADMIN_PASSWORD`, or, if you left that empty, the one printed in the log:
+
+```bash
+docker compose logs backend | grep "Please login"
+```
+
+That password is temporary: the first sign-in asks you to choose a new one before it lets
+you in. (Until you have done so, the temporary password is re-applied at every backend start.)
+
+## 5. Point campaigns at the phishing server
+
+nginx routes by path on the one domain:
+
+| Path                              | Goes to                                  |
+|-----------------------------------|------------------------------------------|
+| `/landing…`, `/track…`, `/report…` | Phishing/tracking server (landing pages, open tracking, report links) |
+| `/api/…`                          | Admin REST API                           |
+| everything else                   | React dashboard                          |
+
+So every campaign's **URL** must be `https://<DOMAIN>/landing`. Responses under the phishing
+paths carry a sandboxing `Content-Security-Policy`, which keeps a landing page's scripts
+away from the dashboard's session although both live on the same domain.
 
 ---
 
@@ -87,12 +119,41 @@ There is no PostgreSQL driver — HookLine inherits GoPhish's two supported
 backends, `sqlite3` (default) and `mysql`. Set in `.env`:
 
 ```
-DB_NAME=mysql
-DB_PATH=hookline:CHANGEME@tcp(db:3306)/hookline?charset=utf8&parseTime=True
+HOOKLINE_DB_NAME=mysql
+HOOKLINE_DB_PATH=hookline:CHANGEME@tcp(db:3306)/hookline?charset=utf8&parseTime=True
 ```
 
-Then add a `db:` service (mysql:8) to `docker/docker-compose.yml` and
-list it under `backend.depends_on`. _(Compose snippet: TODO once backend DB wiring lands.)_
+The Compose file does not ship a MySQL service. Add a `db:` service (e.g. `mysql:8`) on the
+`hookline` network, or point `HOOKLINE_DB_PATH` at an existing server.
+
+MySQL 5.7+/8 must run **without** `NO_ZERO_DATE` / `NO_ZERO_IN_DATE` in its `sql_mode`,
+otherwise the migrations inherited from GoPhish fail on first start
+(`Incorrect datetime value: '0000-00-00'`). For the official image:
+
+```yaml
+  db:
+    image: mysql:8.4
+    command: --sql-mode=ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+```
+
+On MySQL the first emails of a campaign can leave up to a minute after launch (MySQL rounds
+the send time to whole seconds, so they are picked up by the next scheduler tick).
+
+## Running without Docker
+
+```bash
+go build -o hookline ./cmd/hookline
+```
+
+```bash
+./hookline
+```
+
+Run it from the repository root: it reads `config.json`, `VERSION`, the migrations in `db/`
+and static assets relative to the working directory. `config.json` keeps the SQLite database
+in `./hookline.db`; `HOOKLINE_DB_NAME` / `HOOKLINE_DB_PATH` override it. The admin API listens
+on `:3333`, the phishing server on `:8080`. Put a TLS-terminating reverse proxy in front of
+both, and do not expose port 3333 to the internet.
 
 ## Backups
 

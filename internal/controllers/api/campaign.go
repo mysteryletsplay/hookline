@@ -6,13 +6,43 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/gorilla/mux"
 	ctx "github.com/hookline/hookline/internal/context"
 	log "github.com/hookline/hookline/internal/logger"
 	"github.com/hookline/hookline/internal/models"
 	"github.com/hookline/hookline/internal/report"
-	"github.com/gorilla/mux"
 	"github.com/jinzhu/gorm"
 )
+
+// campaignScope returns the user id a single campaign has to be loaded as.
+//
+// Campaigns are stored per user. A plain user can only reach their own. An
+// Org Admin or Super Admin can also reach the campaigns of the other
+// members of their organization, matching what the campaign list and the
+// summary dashboard show them. For those the owner's id is returned;
+// everything else resolves to the caller's own id, so a campaign outside the
+// caller's organization is simply not found.
+func campaignScope(r *http.Request, id int64) int64 {
+	currentUser := ctx.Get(r, "user").(models.User)
+	hasSystem, err := currentUser.HasPermission(models.PermissionModifySystem)
+	if err != nil || !hasSystem {
+		return currentUser.Id
+	}
+	owner, err := models.GetCampaignOwner(id)
+	if err != nil || owner.OrganizationId != currentUser.OrganizationId {
+		return currentUser.Id
+	}
+	return owner.Id
+}
+
+// withoutSMTPSecret blanks the sending profile's password in a campaign
+// that is about to be serialised. Nothing that reads a campaign needs it
+// (profiles are edited through /api/smtp/), and the campaign list of an
+// administrator includes other users' campaigns.
+func withoutSMTPSecret(c models.Campaign) models.Campaign {
+	c.SMTP.Password = ""
+	return c
+}
 
 // Campaigns returns a list of campaigns if requested via GET.
 // If requested via POST, APICampaigns creates a new campaign and returns a reference to it.
@@ -39,6 +69,9 @@ func (as *Server) Campaigns(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			log.Error(err)
 		}
+		for i := range cs {
+			cs[i] = withoutSMTPSecret(cs[i])
+		}
 		JSONResponse(w, cs, http.StatusOK)
 	//POST: Create a new campaign and return it as JSON
 	case r.Method == "POST":
@@ -59,7 +92,7 @@ func (as *Server) Campaigns(w http.ResponseWriter, r *http.Request) {
 		if c.Status == models.CampaignInProgress {
 			go as.worker.LaunchCampaign(c)
 		}
-		JSONResponse(w, c, http.StatusCreated)
+		JSONResponse(w, withoutSMTPSecret(c), http.StatusCreated)
 	}
 }
 
@@ -95,7 +128,7 @@ func (as *Server) CampaignsSummary(w http.ResponseWriter, r *http.Request) {
 func (as *Server) Campaign(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	id, _ := strconv.ParseInt(vars["id"], 0, 64)
-	c, err := models.GetCampaign(id, ctx.Get(r, "user_id").(int64))
+	c, err := models.GetCampaign(id, campaignScope(r, id))
 	if err != nil {
 		log.Error(err)
 		JSONResponse(w, models.Response{Success: false, Message: "Campaign not found"}, http.StatusNotFound)
@@ -103,7 +136,7 @@ func (as *Server) Campaign(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.Method == "GET":
-		JSONResponse(w, c, http.StatusOK)
+		JSONResponse(w, withoutSMTPSecret(c), http.StatusOK)
 	case r.Method == "DELETE":
 		err = models.DeleteCampaign(id)
 		if err != nil {
@@ -119,7 +152,7 @@ func (as *Server) Campaign(w http.ResponseWriter, r *http.Request) {
 func (as *Server) CampaignResults(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	id, _ := strconv.ParseInt(vars["id"], 0, 64)
-	cr, err := models.GetCampaignResults(id, ctx.Get(r, "user_id").(int64))
+	cr, err := models.GetCampaignResults(id, campaignScope(r, id))
 	if err != nil {
 		log.Error(err)
 		JSONResponse(w, models.Response{Success: false, Message: "Campaign not found"}, http.StatusNotFound)
@@ -137,7 +170,7 @@ func (as *Server) CampaignSummary(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(vars["id"], 0, 64)
 	switch {
 	case r.Method == "GET":
-		cs, err := models.GetCampaignSummary(id, ctx.Get(r, "user_id").(int64))
+		cs, err := models.GetCampaignSummary(id, campaignScope(r, id))
 		if err != nil {
 			if err == gorm.ErrRecordNotFound {
 				JSONResponse(w, models.Response{Success: false, Message: "Campaign not found"}, http.StatusNotFound)
@@ -158,7 +191,7 @@ func (as *Server) CampaignComplete(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(vars["id"], 0, 64)
 	switch {
 	case r.Method == "GET":
-		err := models.CompleteCampaign(id, ctx.Get(r, "user_id").(int64))
+		err := models.CompleteCampaign(id, campaignScope(r, id))
 		if err != nil {
 			JSONResponse(w, models.Response{Success: false, Message: "Error completing campaign"}, http.StatusInternalServerError)
 			return
@@ -174,7 +207,7 @@ func (as *Server) CampaignPositionStats(w http.ResponseWriter, r *http.Request) 
 	id, _ := strconv.ParseInt(vars["id"], 0, 64)
 	switch {
 	case r.Method == "GET":
-		ps, err := models.GetCampaignStatsByPosition(id, ctx.Get(r, "user_id").(int64))
+		ps, err := models.GetCampaignStatsByPosition(id, campaignScope(r, id))
 		if err != nil {
 			if err == gorm.ErrRecordNotFound {
 				JSONResponse(w, models.Response{Success: false, Message: "Campaign not found"}, http.StatusNotFound)
@@ -192,7 +225,7 @@ func (as *Server) CampaignPositionStats(w http.ResponseWriter, r *http.Request) 
 // need, scoped to the requesting user, or responds with an error and
 // returns ok=false if the campaign isn't found or can't be read.
 func (as *Server) campaignReportData(w http.ResponseWriter, r *http.Request, id int64) (models.CampaignSummary, models.CampaignResults, []models.PositionStats, bool) {
-	uid := ctx.Get(r, "user_id").(int64)
+	uid := campaignScope(r, id)
 	summary, err := models.GetCampaignSummary(id, uid)
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {

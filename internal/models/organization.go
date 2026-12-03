@@ -22,6 +22,10 @@ var ErrOrganizationSlugTaken = errors.New("Organization slug already in use")
 // ErrOrganizationNotEmpty is thrown when attempting to delete an organization that still has users.
 var ErrOrganizationNotEmpty = errors.New("Cannot delete an organization that still has users; move or delete its users first")
 
+// ErrDefaultOrganizationSlug is thrown when attempting to change the slug
+// of the default organization.
+var ErrDefaultOrganizationSlug = errors.New("The slug of the default organization cannot be changed")
+
 // ErrOrganizationIsDefault is thrown when attempting to delete the default organization.
 var ErrOrganizationIsDefault = errors.New("Cannot delete the default organization")
 
@@ -100,6 +104,9 @@ func PostOrganization(o *Organization) error {
 	if _, err := GetOrganizationBySlug(o.Slug); err == nil {
 		return ErrOrganizationSlugTaken
 	}
+	// Always insert. A caller-supplied id would turn the Save below into an
+	// overwrite of an existing organization.
+	o.Id = 0
 	o.CreatedDate = time.Now().UTC()
 	o.ModifiedDate = o.CreatedDate
 	return db.Save(o).Error
@@ -112,6 +119,15 @@ func PutOrganization(o *Organization) error {
 		return ErrOrganizationNameEmpty
 	}
 	o.Slug = Slugify(o.Slug)
+	// Startup looks the default organization up by its slug, so that slug
+	// is fixed. Its display name can still be changed.
+	stored, err := GetOrganization(o.Id)
+	if err != nil {
+		return err
+	}
+	if stored.Slug == DefaultOrganizationSlug && o.Slug != DefaultOrganizationSlug {
+		return ErrDefaultOrganizationSlug
+	}
 	if existing, err := GetOrganizationBySlug(o.Slug); err == nil && existing.Id != o.Id {
 		return ErrOrganizationSlugTaken
 	}

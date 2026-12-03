@@ -25,10 +25,13 @@ A modern, open-source **phishing simulation & security-awareness platform** — 
 ## Quick start
 
 ```bash
-cp .env.example .env         # then edit values (DOMAIN, admin creds, encryption key...)
-cd docker
-docker compose up -d
+cp .env.example .env         # then edit values (DOMAIN, admin password, encryption key...)
+docker compose up -d         # from the repository root
 ```
+
+The stack comes up on `https://<DOMAIN>/` with a self-signed placeholder certificate until you
+issue a real one with `./docker/certbot/init-letsencrypt.sh`. The first sign-in as `admin` asks
+for a new password.
 
 See [docs/setup.md](docs/setup.md) for the full setup guide and
 [docs/usage.md](docs/usage.md) for operator usage.
@@ -38,10 +41,11 @@ See [docs/setup.md](docs/setup.md) for the full setup guide and
 | Path         | Purpose                                             |
 |--------------|-----------------------------------------------------|
 | `cmd/`       | Go entrypoint(s)                                    |
-| `internal/`  | Go backend logic (forked + extended)                |
+| `internal/`  | Go backend logic (forked + extended), incl. the built-in attack template library (`internal/library`) |
 | `frontend/`  | React app (Vite + Tailwind + TypeScript)            |
-| `templates/` | Pre-built phishing email + landing-page templates   |
-| `docker/`    | Dockerfiles, docker-compose, nginx + certbot config |
+| `db/`        | Database migrations (SQLite + MySQL)                |
+| `docker/`    | Dockerfiles, nginx + certbot config                 |
+| `docker-compose.yml` | The deployment: backend, frontend, nginx, certbot |
 | `docs/`      | Setup & usage guides                                |
 
 ## License

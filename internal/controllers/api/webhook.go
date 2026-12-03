@@ -5,10 +5,10 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/gorilla/mux"
 	log "github.com/hookline/hookline/internal/logger"
 	"github.com/hookline/hookline/internal/models"
 	"github.com/hookline/hookline/internal/webhook"
-	"github.com/gorilla/mux"
 )
 
 // Webhooks returns a list of webhooks, both active and disabled

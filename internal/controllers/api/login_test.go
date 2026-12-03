@@ -24,6 +24,7 @@ func TestLoginWithoutAPIKey(t *testing.T) {
 		t.Fatalf("error hashing password: %v", err)
 	}
 	testCtx.admin.Hash = hash
+	testCtx.admin.PasswordChangeRequired = false
 	if err := models.PutUser(&testCtx.admin); err != nil {
 		t.Fatalf("error updating admin password: %v", err)
 	}

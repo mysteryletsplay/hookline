@@ -76,3 +76,36 @@ func TestLoadConfig(t *testing.T) {
 		t.Fatalf("expected error when loading invalid config, but got %v", err)
 	}
 }
+
+func TestLoadConfigDatabaseEnvOverride(t *testing.T) {
+	f := createTemporaryConfig(t)
+	defer removeTemporaryConfig(t, f)
+	if _, err := f.Write(validConfig); err != nil {
+		t.Fatalf("error writing config to temporary file: %v", err)
+	}
+
+	// Empty variables (what an untouched .env passes on) change nothing.
+	t.Setenv(DBNameEnvVar, "")
+	t.Setenv(DBPathEnvVar, "")
+	conf, err := LoadConfig(f.Name())
+	if err != nil {
+		t.Fatalf("error loading config: %v", err)
+	}
+	if conf.DBName != "sqlite3" || conf.DBPath != "gophish.db" || conf.MigrationsPath != "db/db_sqlite3" {
+		t.Fatalf("empty variables changed the config: %s %s %s", conf.DBName, conf.DBPath, conf.MigrationsPath)
+	}
+
+	t.Setenv(DBNameEnvVar, "mysql")
+	t.Setenv(DBPathEnvVar, "user:pass@tcp(db:3306)/hookline")
+	conf, err = LoadConfig(f.Name())
+	if err != nil {
+		t.Fatalf("error loading config: %v", err)
+	}
+	if conf.DBName != "mysql" || conf.DBPath != "user:pass@tcp(db:3306)/hookline" {
+		t.Fatalf("variables were not applied: %s %s", conf.DBName, conf.DBPath)
+	}
+	// The migrations directory has to follow the overridden driver.
+	if conf.MigrationsPath != "db/db_mysql" {
+		t.Fatalf("unexpected migrations path %s", conf.MigrationsPath)
+	}
+}

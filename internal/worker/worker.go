@@ -144,6 +144,12 @@ func (w *DefaultWorker) LaunchCampaign(c models.Campaign) {
 		}
 		mailEntries = append(mailEntries, m)
 	}
+	// Every mail can be scheduled for later (a spread-out campaign, or a
+	// database that rounds the send date up to the next second). Those are
+	// picked up by the periodic check in Start.
+	if len(mailEntries) == 0 {
+		return
+	}
 	w.mailer.Queue(mailEntries)
 }
 

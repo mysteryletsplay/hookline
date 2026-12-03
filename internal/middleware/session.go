@@ -3,9 +3,9 @@ package middleware
 import (
 	"encoding/gob"
 
-	"github.com/hookline/hookline/internal/models"
 	"github.com/gorilla/securecookie"
 	"github.com/gorilla/sessions"
+	"github.com/hookline/hookline/internal/models"
 )
 
 // init registers the necessary models to be saved in the session later

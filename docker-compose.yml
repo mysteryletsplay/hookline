@@ -1,0 +1,99 @@
+# HookLine — single-command deployment
+# Usage (from the repo root):  cp .env.example .env  &&  docker compose up -d
+#
+# This file lives next to .env on purpose: Compose only auto-loads the .env
+# in the same directory for ${VAR} interpolation below.
+name: hookline
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend
+    env_file: .env
+    environment:
+      # An empty value in .env means "use the default": SQLite in the volume.
+      HOOKLINE_DB_NAME: ${HOOKLINE_DB_NAME:-sqlite3}
+      HOOKLINE_DB_PATH: ${HOOKLINE_DB_PATH:-/data/hookline.db}
+    volumes:
+      - hookline-db:/data
+    expose:
+      - "3333"   # admin REST API (behind nginx /api)
+      - "8080"   # phishing + tracking server (behind nginx)
+    restart: unless-stopped
+    networks: [hookline]
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.frontend
+      args:
+        VITE_API_BASE: ${VITE_API_BASE:-/api}
+    expose:
+      - "80"
+    restart: unless-stopped
+    networks: [hookline]
+
+  # One-shot: makes sure nginx has *some* certificate to start with. Until
+  # init-letsencrypt.sh has issued a real one, nginx serves this self-signed
+  # placeholder (browsers will warn — that's expected before step 3 of
+  # docs/setup.md).
+  tls-init:
+    image: certbot/certbot:latest
+    volumes:
+      - certbot-conf:/etc/letsencrypt:rw
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        d=/etc/letsencrypt/hookline-selfsigned
+        if [ ! -f "$$d/privkey.pem" ]; then
+          mkdir -p "$$d"
+          openssl req -x509 -nodes -newkey rsa:2048 -days 365 \
+            -subj "/CN=$$DOMAIN" -keyout "$$d/privkey.pem" -out "$$d/fullchain.pem"
+        fi
+    restart: "no"
+    networks: [hookline]
+
+  nginx:
+    image: nginx:1.27-alpine
+    depends_on:
+      backend:
+        condition: service_started
+      frontend:
+        condition: service_started
+      tls-init:
+        condition: service_completed_successfully
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+    volumes:
+      - ./docker/nginx/templates:/etc/nginx/templates:ro
+      - ./docker/nginx/entrypoint/18-hookline-tls.envsh:/docker-entrypoint.d/18-hookline-tls.envsh:ro
+      - ./docker/nginx/entrypoint/40-hookline-reload.sh:/docker-entrypoint.d/40-hookline-reload.sh:ro
+      - certbot-www:/var/www/certbot:ro
+      - certbot-conf:/etc/letsencrypt:ro
+    restart: unless-stopped
+    networks: [hookline]
+
+  certbot:
+    image: certbot/certbot:latest
+    volumes:
+      - certbot-www:/var/www/certbot:rw
+      - certbot-conf:/etc/letsencrypt:rw
+    entrypoint: /bin/sh -c 'trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot; sleep 12h & wait $${!}; done'
+    restart: unless-stopped
+    networks: [hookline]
+
+volumes:
+  hookline-db:
+  certbot-www:
+  certbot-conf:
+
+networks:
+  hookline:

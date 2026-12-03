@@ -68,6 +68,15 @@ func loadKey() ([]byte, error) {
 	return key, keyErr
 }
 
+// Validate returns ErrInvalidKey if HOOKLINE_ENCRYPTION_KEY is set but
+// unusable. An unset key is valid: it means encryption is off. Call this
+// once at startup so a typo in the key stops the process instead of
+// silently failing every later write.
+func Validate() error {
+	_, err := loadKey()
+	return err
+}
+
 // Enabled reports whether a valid encryption key is configured. Callers can
 // use this to warn operators that existing sensitive data remains in
 // plaintext until a key is set.

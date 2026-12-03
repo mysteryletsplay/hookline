@@ -13,9 +13,18 @@ FROM alpine:3.20
 RUN apk add --no-cache ca-certificates sqlite-libs && adduser -D -u 10001 hookline
 WORKDIR /app
 COPY --from=build /out/hookline /app/hookline
-# Static assets (email/landing templates) ship with the image
-COPY templates/ /app/templates/
+# Files the binary reads relative to its working directory at runtime:
+# its version, the base config (database overridable via HOOKLINE_DB_NAME
+# / HOOKLINE_DB_PATH), the goose migrations, and the phishing server's
+# static assets (tracking pixel, GeoIP database).
+COPY VERSION config.json /app/
+COPY db/ /app/db/
+COPY internal/webui/static/images/pixel.png /app/internal/webui/static/images/pixel.png
+COPY internal/webui/static/db/ /app/internal/webui/static/db/
 RUN mkdir -p /data && chown -R hookline:hookline /app /data
+# config.json keeps the database next to the binary, which suits a local
+# run. In the image it belongs in the volume.
+ENV HOOKLINE_DB_PATH=/data/hookline.db
 USER hookline
 VOLUME ["/data"]
 EXPOSE 3333 8080

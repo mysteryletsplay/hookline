@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
+import { useAuth } from '../context/useAuth'
 
 /** Gate: requires an authenticated user. */
 export function RequireAuth({ children }: { children: ReactNode }) {
-  const { user, loading } = useAuth()
-  if (loading) return null
+  const { user } = useAuth()
   if (!user) return <Navigate to="/login" replace />
   return <>{children}</>
 }
@@ -17,16 +16,14 @@ export function RequireAuth({ children }: { children: ReactNode }) {
  * anything the backend wouldn't already reject.
  */
 export function RequireSuperAdmin({ children }: { children: ReactNode }) {
-  const { isSuperAdmin, loading } = useAuth()
-  if (loading) return null
+  const { isSuperAdmin } = useAuth()
   if (!isSuperAdmin) return <Navigate to="/" replace />
   return <>{children}</>
 }
 
 /** Gate: requires Org Admin or above. Same caveat as RequireSuperAdmin. */
 export function RequireOrgAdmin({ children }: { children: ReactNode }) {
-  const { isOrgAdmin, loading } = useAuth()
-  if (loading) return null
+  const { isOrgAdmin } = useAuth()
   if (!isOrgAdmin) return <Navigate to="/" replace />
   return <>{children}</>
 }

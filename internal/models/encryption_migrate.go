@@ -37,8 +37,15 @@ func MigrateEncryption(dryRun bool) (EncryptionMigrationReport, error) {
 		return report, ErrEncryptionKeyNotConfigured
 	}
 
-	smtps := []SMTP{}
-	if err := db.Find(&smtps).Error; err != nil {
+	// SMTP rows are decrypted by an AfterFind hook, so scanning into []SMTP
+	// would hide whether a row is already encrypted. Read the raw columns.
+	type rawSMTP struct {
+		Id       int64
+		Username string
+		Password string
+	}
+	smtps := []rawSMTP{}
+	if err := db.Table("smtp").Select("id, username, password").Find(&smtps).Error; err != nil {
 		log.Error(err)
 		return report, err
 	}

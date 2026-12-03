@@ -11,6 +11,10 @@ import (
 	"time"
 
 	"github.com/NYTimes/gziphandler"
+	"github.com/gorilla/csrf"
+	"github.com/gorilla/handlers"
+	"github.com/gorilla/mux"
+	"github.com/gorilla/sessions"
 	"github.com/hookline/hookline/internal/auth"
 	"github.com/hookline/hookline/internal/config"
 	ctx "github.com/hookline/hookline/internal/context"
@@ -21,10 +25,6 @@ import (
 	"github.com/hookline/hookline/internal/models"
 	"github.com/hookline/hookline/internal/util"
 	"github.com/hookline/hookline/internal/worker"
-	"github.com/gorilla/csrf"
-	"github.com/gorilla/handlers"
-	"github.com/gorilla/mux"
-	"github.com/gorilla/sessions"
 	"github.com/jordan-wright/unindexed"
 )
 
@@ -135,7 +135,7 @@ func (as *AdminServer) registerRoutes() {
 	router.HandleFunc("/sending_profiles", mid.Use(as.SendingProfiles, mid.RequireLogin))
 	router.HandleFunc("/settings", mid.Use(as.Settings, mid.RequireLogin))
 	router.HandleFunc("/users", mid.Use(as.UserManagement, mid.RequirePermission(models.PermissionModifySystem), mid.RequireLogin))
-	router.HandleFunc("/webhooks", mid.Use(as.Webhooks, mid.RequirePermission(models.PermissionModifySystem), mid.RequireLogin))
+	router.HandleFunc("/webhooks", mid.Use(as.Webhooks, mid.RequirePermission(models.PermissionManageOrganizations), mid.RequireLogin))
 	router.HandleFunc("/impersonate", mid.Use(as.Impersonate, mid.RequirePermission(models.PermissionModifySystem), mid.RequireLogin))
 	// Create the API routes
 	api := api.NewServer(
@@ -343,6 +343,18 @@ func (as *AdminServer) Impersonate(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			log.Error(err)
 			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		// An Org Admin may only step into accounts of their own
+		// organization, and never into a Super Admin's.
+		currentUser := ctx.Get(r, "user").(models.User)
+		isSuperAdmin, err := currentUser.IsSuperAdmin()
+		if err != nil {
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			return
+		}
+		if !isSuperAdmin && (u.OrganizationId != currentUser.OrganizationId || u.Role.Slug == models.RoleSuperAdmin) {
+			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 			return
 		}
 		session := ctx.Get(r, "session").(*sessions.Session)

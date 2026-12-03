@@ -1,0 +1,12 @@
+#!/bin/sh
+# Sourced by the nginx image's entrypoint before it renders the templates.
+# Picks the Let's Encrypt certificate once init-letsencrypt.sh has issued
+# one, and the self-signed placeholder from the tls-init service until then.
+
+le_dir="/etc/letsencrypt/live/${DOMAIN}"
+if [ -f "${le_dir}/fullchain.pem" ] && [ -f "${le_dir}/privkey.pem" ]; then
+    TLS_CERT_DIR="${le_dir}"
+else
+    TLS_CERT_DIR="/etc/letsencrypt/hookline-selfsigned"
+fi
+export TLS_CERT_DIR

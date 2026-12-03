@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"io/ioutil"
+	"os"
 
 	log "github.com/hookline/hookline/internal/logger"
 )
@@ -45,6 +46,13 @@ var Version = ""
 // ServerName is the server type that is returned in the transparency response.
 const ServerName = "gophish"
 
+// DBNameEnvVar and DBPathEnvVar override db_name and db_path from the
+// config file when set.
+const (
+	DBNameEnvVar = "HOOKLINE_DB_NAME"
+	DBPathEnvVar = "HOOKLINE_DB_PATH"
+)
+
 // LoadConfig loads the configuration from the specified filepath
 func LoadConfig(filepath string) (*Config, error) {
 	// Get the config file
@@ -59,6 +67,15 @@ func LoadConfig(filepath string) (*Config, error) {
 	}
 	if config.Logging == nil {
 		config.Logging = &log.Config{}
+	}
+	// The database can be pointed elsewhere without editing config.json,
+	// which is what the Docker deployment does (see .env.example). An
+	// empty variable counts as unset.
+	if name := os.Getenv(DBNameEnvVar); name != "" {
+		config.DBName = name
+	}
+	if path := os.Getenv(DBPathEnvVar); path != "" {
+		config.DBPath = path
 	}
 	// Choosing the migrations directory based on the database used.
 	config.MigrationsPath = config.MigrationsPath + config.DBName

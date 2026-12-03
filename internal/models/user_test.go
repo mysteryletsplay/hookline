@@ -108,13 +108,26 @@ func (s *ModelsSuite) TestDeleteLastAdmin(c *check.C) {
 	// Verify that we now have one admin
 	s.verifyRoleCount(c, role.ID, 1)
 
-	// Try to delete the last admin - this should fail since we always want at
-	// least one admin active in HookLine.
+	// With the Super Admin gone (simulated here; the API never allows it),
+	// the remaining admin is the last account able to administer HookLine
+	// and must not be removable.
+	superAdminRole, err := GetRoleBySlug(RoleSuperAdmin)
+	c.Assert(err, check.Equals, nil)
+	userRole, err := GetRoleBySlug(RoleUser)
+	c.Assert(err, check.Equals, nil)
+	err = db.Model(&User{}).Where("role_id=?", superAdminRole.ID).UpdateColumn("role_id", userRole.ID).Error
+	c.Assert(err, check.Equals, nil)
 	err = DeleteUser(secondAdmin.Id)
 	c.Assert(err, check.Equals, ErrModifyingOnlyAdmin)
-
-	// Verify that the admin wasn't deleted
 	s.verifyRoleCount(c, role.ID, 1)
+
+	// Once a Super Admin exists again, the last org Admin is an ordinary
+	// account: the Super Admin can still administer everything.
+	err = db.Model(&User{}).Where("id=?", 1).UpdateColumn("role_id", superAdminRole.ID).Error
+	c.Assert(err, check.Equals, nil)
+	err = DeleteUser(secondAdmin.Id)
+	c.Assert(err, check.Equals, nil)
+	s.verifyRoleCount(c, role.ID, 0)
 }
 
 func (s *ModelsSuite) TestDeleteLastSuperAdmin(c *check.C) {

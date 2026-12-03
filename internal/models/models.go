@@ -101,8 +101,10 @@ func chooseDBDriver(name, openStr string) goose.DBDriver {
 
 func createTemporaryPassword(u *User) error {
 	var temporaryPassword string
+	fromEnv := false
 	if envPassword := os.Getenv(InitialAdminPassword); envPassword != "" {
 		temporaryPassword = envPassword
+		fromEnv = true
 	} else {
 		// This will result in a 16 character password which could be viewed as an
 		// inconvenience, but it should be ok for now.
@@ -120,7 +122,12 @@ func createTemporaryPassword(u *User) error {
 	if err != nil {
 		return err
 	}
-	log.Infof("Please login with the username admin and the password %s", temporaryPassword)
+	if fromEnv {
+		// The operator already knows this password; don't copy it into the logs.
+		log.Infof("Please login with the username %s and the password set in %s", u.Username, InitialAdminPassword)
+	} else {
+		log.Infof("Please login with the username %s and the password %s", u.Username, temporaryPassword)
+	}
 	return nil
 }
 
@@ -198,6 +205,11 @@ func Setup(c *config.Config) error {
 		log.Error(err)
 		return err
 	}
+	// Refuse to start with an encryption key that cannot read the database.
+	if err = checkEncryptionConfig(); err != nil {
+		log.Error(err)
+		return err
+	}
 	// Create the bootstrap super admin user if no users exist yet. This user
 	// is assigned the Super Admin role (able to manage every organization)
 	// and is placed into the default organization that the multi-tenant
@@ -247,19 +259,48 @@ func Setup(c *config.Config) error {
 	//
 	// By doing the temporary password here, we will regenerate that temporary
 	// password until the user is able to reset the admin password.
-	if adminUser.Username == "" {
-		adminUser, err = GetUserByUsername(DefaultAdminUsername)
-		if err != nil {
-			log.Error(err)
-			return err
-		}
-	}
-	if adminUser.PasswordChangeRequired {
+	adminUser, err = GetUserByUsername(DefaultAdminUsername)
+	switch {
+	case err == gorm.ErrRecordNotFound:
+		// The bootstrap account was renamed or deleted, which is fine: it
+		// can only happen after someone logged in and changed it.
+	case err != nil:
+		log.Error(err)
+		return err
+	case adminUser.PasswordChangeRequired:
 		err = createTemporaryPassword(&adminUser)
 		if err != nil {
 			log.Error(err)
 			return err
 		}
 	}
-	return nil
+	return ensureSuperAdmin(superAdminRole)
+}
+
+// ensureSuperAdmin makes sure at least one account can manage the instance.
+// A database upgraded from GoPhish has admins but nobody with the Super
+// Admin role (the role is new in HookLine), which would leave the
+// organization and user management locked for everyone. In that case the
+// oldest administrator is promoted.
+func ensureSuperAdmin(superAdminRole Role) error {
+	var superAdmins int
+	err := db.Model(&User{}).Where("role_id=?", superAdminRole.ID).Count(&superAdmins).Error
+	if err != nil || superAdmins > 0 {
+		return err
+	}
+	adminRole, err := GetRoleBySlug(RoleAdmin)
+	if err != nil {
+		return err
+	}
+	var oldest User
+	err = db.Where("role_id=?", adminRole.ID).Order("id asc").First(&oldest).Error
+	if err == gorm.ErrRecordNotFound {
+		log.Warn("No administrator account exists; create one before using organization management")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	log.Infof("No Super Admin found; promoting administrator %q to Super Admin", oldest.Username)
+	return db.Model(&User{}).Where("id=?", oldest.Id).UpdateColumn("role_id", superAdminRole.ID).Error
 }

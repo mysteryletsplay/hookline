@@ -1,4 +1,5 @@
-# Rendered by nginx's envsubst at startup (${DOMAIN} comes from the environment).
+# Rendered by the nginx image's envsubst at startup. ${DOMAIN} comes from
+# .env; ${TLS_CERT_DIR} is set by entrypoint/18-hookline-tls.envsh.
 
 # HTTP: serve ACME challenge, redirect everything else to HTTPS
 server {
@@ -19,8 +20,8 @@ server {
     http2 on;
     server_name ${DOMAIN};
 
-    ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
+    ssl_certificate     ${TLS_CERT_DIR}/fullchain.pem;
+    ssl_certificate_key ${TLS_CERT_DIR}/privkey.pem;
 
     # Admin REST API -> backend:3333
     location /api/ {
@@ -31,13 +32,23 @@ server {
         proxy_set_header   X-Forwarded-Proto $scheme;
     }
 
-    # Phishing landing pages, tracking pixel/URLs, remote-template tracking -> backend:8080
-    location ~ ^/(track|t|report|rt|landing)(/|$) {
+    # Phishing server -> backend:8080. Campaigns must use
+    # https://${DOMAIN}/landing as their URL, which makes every link the
+    # phishing server generates (landing page, tracking pixel, report link)
+    # live under /landing/. Bare /track and /report are routed too, for
+    # campaigns whose URL was set to the bare domain.
+    location ~ ^/(landing|track|report)(/|$) {
         proxy_pass         http://backend:8080;
         proxy_set_header   Host $host;
         proxy_set_header   X-Real-IP $remote_addr;
         proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header   X-Forwarded-Proto $scheme;
+
+        # Landing pages are HTML written by any HookLine user, and they are
+        # served from the same origin as the admin dashboard. Sandboxing them
+        # without allow-same-origin gives each page an opaque origin, so its
+        # scripts cannot read the dashboard's stored API key.
+        add_header Content-Security-Policy "sandbox allow-forms allow-scripts allow-popups" always;
     }
 
     # React SPA (static files served by the frontend container)

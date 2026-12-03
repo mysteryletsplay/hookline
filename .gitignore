@@ -10,8 +10,8 @@ docker/certbot/www/
 *.exe
 *.test
 *.out
-hookline
-gophish
+/hookline
+/gophish
 
 # Database
 *.db

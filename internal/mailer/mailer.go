@@ -81,6 +81,11 @@ func (mw *MailWorker) Start(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case ms := <-mw.queue:
+			// Nothing to send. Without this check the ms[0] below panics
+			// and takes the whole server down with it.
+			if len(ms) == 0 {
+				continue
+			}
 			go func(ctx context.Context, ms []Mail) {
 				dialer, err := ms[0].GetDialer()
 				if err != nil {

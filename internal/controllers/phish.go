@@ -11,14 +11,14 @@ import (
 	"time"
 
 	"github.com/NYTimes/gziphandler"
+	"github.com/gorilla/handlers"
+	"github.com/gorilla/mux"
 	"github.com/hookline/hookline/internal/config"
 	ctx "github.com/hookline/hookline/internal/context"
 	"github.com/hookline/hookline/internal/controllers/api"
 	log "github.com/hookline/hookline/internal/logger"
 	"github.com/hookline/hookline/internal/models"
 	"github.com/hookline/hookline/internal/util"
-	"github.com/gorilla/handlers"
-	"github.com/gorilla/mux"
 	"github.com/jordan-wright/unindexed"
 )
 
@@ -108,7 +108,7 @@ func (ps *PhishingServer) Shutdown() error {
 // CreatePhishingRouter creates the router that handles phishing connections.
 func (ps *PhishingServer) registerRoutes() {
 	router := mux.NewRouter()
-	fileServer := http.FileServer(unindexed.Dir("./static/endpoint/"))
+	fileServer := http.FileServer(unindexed.Dir("./internal/webui/static/endpoint/"))
 	router.PathPrefix("/static/").Handler(http.StripPrefix("/static/", fileServer))
 	router.HandleFunc("/track", ps.TrackHandler)
 	router.HandleFunc("/robots.txt", ps.RobotsHandler)

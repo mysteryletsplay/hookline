@@ -30,8 +30,11 @@ type Campaign struct {
 	Groups        []Group   `json:"groups,omitempty"`
 	Events        []Event   `json:"timeline,omitempty"`
 	SMTPId        int64     `json:"-"`
-	SMTP          SMTP      `json:"smtp"`
-	URL           string    `json:"url"`
+	// The sending profile is only ever referenced by a campaign, never
+	// written through it. Without these tags GORM re-saves the whole SMTP
+	// row on every campaign Save().
+	SMTP SMTP   `json:"smtp" gorm:"association_autoupdate:false;association_autocreate:false"`
+	URL  string `json:"url"`
 }
 
 // CampaignResults is a struct representing the results from a campaign
@@ -99,6 +102,18 @@ func (e *Event) BeforeSave() error {
 		return err
 	}
 	e.Details = enc
+	return nil
+}
+
+// AfterSave restores the plaintext Details on the in-memory struct once the
+// row is written, so callers that keep using the Event after saving it never
+// see ciphertext.
+func (e *Event) AfterSave() error {
+	dec, err := crypto.Decrypt(e.Details)
+	if err != nil {
+		return err
+	}
+	e.Details = dec
 	return nil
 }
 
@@ -194,7 +209,10 @@ func AddEvent(e *Event, campaignID int64) error {
 				Secret: wh.Secret,
 			})
 		}
-		webhook.SendAll(whEndPoints, e)
+		// Webhooks are sent from goroutines, while the Save below encrypts
+		// e.Details in place. Hand them their own copy.
+		payload := *e
+		webhook.SendAll(whEndPoints, &payload)
 	} else {
 		log.Errorf("error getting active webhooks: %v", err)
 	}
@@ -482,6 +500,18 @@ func GetCampaignMailContext(id int64, uid int64) (Campaign, error) {
 		return c, err
 	}
 	return c, nil
+}
+
+// GetCampaignOwner returns the user that owns the given campaign. API
+// handlers use it to decide whether an administrator may act on a campaign
+// that belongs to another member of their organization.
+func GetCampaignOwner(id int64) (User, error) {
+	c := Campaign{}
+	err := db.Select("id, user_id").Where("id = ?", id).First(&c).Error
+	if err != nil {
+		return User{}, err
+	}
+	return GetUser(c.UserId)
 }
 
 // GetCampaign returns the campaign, if it exists, specified by the given id and user_id.

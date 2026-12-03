@@ -9,7 +9,6 @@ export default function Organizations() {
   const [creating, setCreating] = useState(false)
 
   function refresh() {
-    setLoading(true)
     organizationsApi
       .list()
       .then(setOrgs)

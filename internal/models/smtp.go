@@ -119,6 +119,34 @@ func (s *SMTP) decrypt() error {
 	return nil
 }
 
+// BeforeSave, AfterSave and AfterFind are GORM callbacks. Together they
+// guarantee that Username/Password are ciphertext in the database and
+// plaintext in memory on every path that touches an SMTP row, including
+// ones that don't go through the helpers in this file (a campaign loading
+// its sending profile, an association save, a future query).
+func (s *SMTP) BeforeSave() error {
+	encUsername, err := crypto.Encrypt(s.Username)
+	if err != nil {
+		return err
+	}
+	encPassword, err := crypto.Encrypt(s.Password)
+	if err != nil {
+		return err
+	}
+	s.Username, s.Password = encUsername, encPassword
+	return nil
+}
+
+// AfterSave restores the plaintext values after the row is written.
+func (s *SMTP) AfterSave() error {
+	return s.decrypt()
+}
+
+// AfterFind decrypts the credentials of every SMTP row GORM loads.
+func (s *SMTP) AfterFind() error {
+	return s.decrypt()
+}
+
 // saveEncrypted encrypts Username/Password, persists s with fn, then
 // restores the plaintext values on s so the caller's struct (which is
 // frequently echoed back in an API response) isn't left holding ciphertext.

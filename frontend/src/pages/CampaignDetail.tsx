@@ -113,7 +113,18 @@ function RecipientHistoryPanel({ email, onClose }: { email: string; onClose: () 
 export default function CampaignDetail() {
   const { id } = useParams<{ id: string }>()
   const campaignId = Number(id)
+  if (!Number.isInteger(campaignId) || campaignId <= 0) {
+    return (
+      <div className="rounded-lg border border-red-900 bg-red-950/50 px-4 py-3 text-sm text-red-300">
+        Campaign not found.
+      </div>
+    )
+  }
+  // Keyed by id so navigating between campaigns starts from a fresh loading state.
+  return <CampaignReport key={campaignId} campaignId={campaignId} />
+}
 
+function CampaignReport({ campaignId }: { campaignId: number }) {
   const [summary, setSummary] = useState<CampaignSummary | null>(null)
   const [results, setResults] = useState<CampaignResults | null>(null)
   const [positions, setPositions] = useState<PositionStats[] | null>(null)
@@ -123,8 +134,6 @@ export default function CampaignDetail() {
   const [exporting, setExporting] = useState<'pdf' | 'xlsx' | null>(null)
 
   useEffect(() => {
-    if (!campaignId) return
-    setLoading(true)
     Promise.all([campaignsApi.summary(campaignId), campaignsApi.results(campaignId), campaignsApi.positionStats(campaignId)])
       .then(([s, r, p]) => {
         setSummary(s)

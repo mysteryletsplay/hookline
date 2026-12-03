@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/gorilla/mux"
 	ctx "github.com/hookline/hookline/internal/context"
 	log "github.com/hookline/hookline/internal/logger"
 	"github.com/hookline/hookline/internal/models"
-	"github.com/gorilla/mux"
 	"github.com/jinzhu/gorm"
 )
 

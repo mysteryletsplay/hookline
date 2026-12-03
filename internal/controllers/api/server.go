@@ -3,11 +3,11 @@ package api
 import (
 	"net/http"
 
+	"github.com/gorilla/mux"
 	mid "github.com/hookline/hookline/internal/middleware"
 	"github.com/hookline/hookline/internal/middleware/ratelimit"
 	"github.com/hookline/hookline/internal/models"
 	"github.com/hookline/hookline/internal/worker"
-	"github.com/gorilla/mux"
 )
 
 // ServerOption is an option to apply to the API server.
@@ -98,9 +98,12 @@ func (as *Server) registerRoutes() {
 	router.HandleFunc("/import/group", as.ImportGroup)
 	router.HandleFunc("/import/email", as.ImportEmail)
 	router.HandleFunc("/import/site", as.ImportSite)
-	router.HandleFunc("/webhooks/", mid.Use(as.Webhooks, mid.RequirePermission(models.PermissionModifySystem)))
-	router.HandleFunc("/webhooks/{id:[0-9]+}/validate", mid.Use(as.ValidateWebhook, mid.RequirePermission(models.PermissionModifySystem)))
-	router.HandleFunc("/webhooks/{id:[0-9]+}", mid.Use(as.Webhook, mid.RequirePermission(models.PermissionModifySystem)))
+	// Webhooks are instance-wide: every campaign event of every
+	// organization is delivered to each of them. Only a Super Admin may
+	// manage them.
+	router.HandleFunc("/webhooks/", mid.Use(as.Webhooks, mid.RequirePermission(models.PermissionManageOrganizations)))
+	router.HandleFunc("/webhooks/{id:[0-9]+}/validate", mid.Use(as.ValidateWebhook, mid.RequirePermission(models.PermissionManageOrganizations)))
+	router.HandleFunc("/webhooks/{id:[0-9]+}", mid.Use(as.Webhook, mid.RequirePermission(models.PermissionManageOrganizations)))
 	as.handler = root
 }
 

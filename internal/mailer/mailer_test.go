@@ -279,3 +279,35 @@ func TestUnknownError(t *testing.T) {
 		t.Fatalf("Did not received expected error. Got %#v\nExpected %#v", message.err, expectedError)
 	}
 }
+
+// An empty batch (every mail of a campaign still scheduled for later) used
+// to panic in the worker goroutine and crash the whole process. It must be
+// skipped, and the worker must keep serving later batches.
+func TestMailWorkerSkipsEmptyBatch(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	mw := NewMailWorker()
+	go func(ctx context.Context) {
+		mw.Start(ctx)
+	}(ctx)
+
+	mw.Queue([]Mail{})
+	mw.Queue(nil)
+
+	sender := newMockSender()
+	dialer := newMockDialer()
+	dialer.setDial(func() (Sender, error) {
+		return sender, nil
+	})
+	messages := generateMessages(dialer)
+	mw.Queue(messages)
+
+	received := 0
+	for range sender.messageChan {
+		received++
+	}
+	if received != len(messages) {
+		t.Fatalf("Unexpected number of messages received. Expected %d Got %d", len(messages), received)
+	}
+}
