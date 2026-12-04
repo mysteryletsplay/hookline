@@ -2,7 +2,9 @@
 
 HookLine is a derivative work based on **[GoPhish](https://github.com/gophish/gophish)**
 (Copyright © 2013 Jordan Wright), licensed under the MIT License. The original
-license text is preserved unmodified in [LICENSE](LICENSE), as required.
+license text is preserved in [LICENSE](LICENSE), as required; copyright lines
+for the Gophish-NG portions and for the HookLine modifications were added
+below the original one.
 
 The project was originally scoped as a fork of "Anglerphish" (itself described
 as a GoPhish fork adding AES-256-GCM field encryption and attachment-open
@@ -25,9 +27,8 @@ multi-tenancy, and more) are implemented as described.
   (placeholder path; update when a permanent repository home is chosen).
 - Binary renamed `gophish` → `hookline`.
 - **Multi-tenancy added.** A new `Organization` model sits above `User`
-  (`Organization → User → Campaign/Group/Template/Page/SendingProfile`,
-  the last five scoped transitively through their owning `User`, not
-  directly). A new global `super_admin` role can manage every
+  (`Organization → User`, and since 0.2.0 the organization directly owns
+  its campaigns, groups, templates, pages and sending profiles). A new global `super_admin` role can manage every
   organization; the pre-existing `admin` role is now interpreted as
   org-scoped ("Org Admin") rather than instance-global. See
   `internal/models/organization.go`, `internal/models/rbac.go`, and
@@ -35,3 +36,19 @@ multi-tenancy, and more) are implemented as described.
 - Other HookLine-specific features (field encryption, attack template
   library, link-tracking, reporting/export, awareness module, Attack
   Playbook, React frontend, etc.) are tracked separately — see README.md.
+
+## Code ported from Gophish-NG
+
+HookLine takes over selected improvements from
+**[Gophish-NG](https://github.com/raginx/gophish-ng)** (Copyright © 2026
+Reinhard Westerholt (raginx)), another GoPhish fork licensed under the MIT
+License.
+
+- Reference commit: [`436e4b4`](https://github.com/raginx/gophish-ng/commit/436e4b4)
+- Gophish-NG scopes data by team (`team_id`). HookLine scopes it by
+  organization (`organization_id`), so every ported part is adapted to the
+  organization model rather than copied unchanged.
+
+Ported parts (this list grows with each upgrade phase):
+
+- _None yet — the list is filled in as the ports land._

@@ -1,8 +1,8 @@
 # HookLine
 
-A modern, open-source **phishing simulation & security-awareness platform** — a fork of
-[Anglerphish](https://infosecwriteups.com/) (itself a fork of
-[GoPhish](https://github.com/gophish/gophish)).
+A modern, open-source **phishing simulation & security-awareness platform**. HookLine builds on
+[GoPhish](https://github.com/gophish/gophish) and takes over parts of
+[Gophish-NG](https://github.com/raginx/gophish-ng); see [NOTICE.md](NOTICE.md) for what comes from where.
 
 > ⚠️ **Authorized use only.** HookLine is a defensive security-awareness training tool.
 > Run simulations **only** against people and systems you are explicitly authorized to test.
@@ -10,7 +10,7 @@ A modern, open-source **phishing simulation & security-awareness platform** — 
 ## Features
 
 - Multi-tenant: one **organization** per company with its own users, recipients, templates and campaigns; a root account sees all and can work inside each
-- AES-256-GCM encryption for sensitive fields at rest (inherited from Anglerphish)
+- AES-256-GCM encryption for sensitive fields at rest (idea taken from Anglerphish, implemented independently)
 - Modern **React + TypeScript + Tailwind** dashboard (replaces the legacy UI)
 - Recharts-based campaign reporting dashboard (funnel, per-department stats, recipient drill-down, timeline)
 - Pre-built attack-scenario template library (payroll, IT reset, CEO fraud, parcel, QRishing, generic harvester)
@@ -50,4 +50,4 @@ See [docs/setup.md](docs/setup.md) for the full setup guide and
 
 ## License
 
-Inherits GoPhish's license (MIT). See `LICENSE`.
+MIT, as GoPhish and Gophish-NG. See `LICENSE` and `NOTICE.md`.
