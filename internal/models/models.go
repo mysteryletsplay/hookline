@@ -51,14 +51,18 @@ const (
 	EventClicked       string = "Clicked Link"
 	EventDataSubmit    string = "Submitted Data"
 	EventReported      string = "Email Reported"
-	EventProxyRequest  string = "Proxied request"
-	StatusSuccess      string = "Success"
-	StatusQueued       string = "Queued"
-	StatusSending      string = "Sending"
-	StatusUnknown      string = "Unknown"
-	StatusScheduled    string = "Scheduled"
-	StatusRetry        string = "Retrying"
-	Error              string = "Error"
+	// EventAttachmentOpened: a picture in an attached file that links to
+	// the phishing server was loaded. Office usually only loads it once the
+	// recipient left Protected View ("Enable Editing").
+	EventAttachmentOpened string = "Attachment Opened"
+	EventProxyRequest     string = "Proxied request"
+	StatusSuccess         string = "Success"
+	StatusQueued          string = "Queued"
+	StatusSending         string = "Sending"
+	StatusUnknown         string = "Unknown"
+	StatusScheduled       string = "Scheduled"
+	StatusRetry           string = "Retrying"
+	Error                 string = "Error"
 )
 
 // Flash is used to hold flash information for use in templates.

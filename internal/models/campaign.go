@@ -101,7 +101,10 @@ type CampaignStats struct {
 	ClickedLink   int64 `json:"clicked"`
 	SubmittedData int64 `json:"submitted_data"`
 	EmailReported int64 `json:"email_reported"`
-	Error         int64 `json:"error"`
+	// AttachmentOpened counts recipients who loaded the tracking picture
+	// of an attachment. Like EmailReported it is not part of the funnel.
+	AttachmentOpened int64 `json:"attachment_opened"`
+	Error            int64 `json:"error"`
 }
 
 // Event contains the fields for an event
@@ -198,6 +201,12 @@ var ErrInvalidSendByDate = errors.New("The launch date must be before the \"send
 
 // RecipientParameter is the URL parameter that points to the result ID for a recipient.
 const RecipientParameter = "rid"
+
+// AttachmentTrackingPath is where the phishing server answers the tracking
+// picture of attachments, below the campaign URL's path like /track. Any
+// address in an attachment that ends with it is replaced by the
+// recipient's own when the email is sent.
+const AttachmentTrackingPath = "/track/attachment"
 
 // Validate checks to make sure there are no invalid fields in a submitted campaign
 func (c *Campaign) Validate() error {
@@ -378,6 +387,10 @@ func getCampaignStatsWhere(cid int64, extraWhere string, args ...interface{}) (C
 		return s, err
 	}
 	query.Where("reported=?", true).Count(&s.EmailReported)
+	if err != nil {
+		return s, err
+	}
+	err = query.Where("attachment_opened=?", true).Count(&s.AttachmentOpened).Error
 	if err != nil {
 		return s, err
 	}

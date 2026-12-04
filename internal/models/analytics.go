@@ -39,24 +39,30 @@ const (
 // OutcomeCounts counts delivered simulation emails by the furthest step the
 // recipient took. NoReaction, Opened, Clicked and Submitted are mutually
 // exclusive and add up to Delivered, which makes them suitable for a pie
-// chart. Reported is independent of them: a recipient can click and then
-// report. Deleting an email without opening it leaves no trace and is part
-// of NoReaction.
+// chart. Reported and AttachmentOpened are independent of them: a recipient
+// can click and then report, or open the attachment and also click.
+// Deleting an email without opening it leaves no trace and is part of
+// NoReaction.
 type OutcomeCounts struct {
-	Delivered  int64 `json:"delivered"`
-	NoReaction int64 `json:"no_reaction"`
-	Opened     int64 `json:"opened"`
-	Clicked    int64 `json:"clicked"`
-	Submitted  int64 `json:"submitted"`
-	Reported   int64 `json:"reported"`
-	Errors     int64 `json:"errors"`
+	Delivered        int64 `json:"delivered"`
+	NoReaction       int64 `json:"no_reaction"`
+	Opened           int64 `json:"opened"`
+	Clicked          int64 `json:"clicked"`
+	Submitted        int64 `json:"submitted"`
+	Reported         int64 `json:"reported"`
+	AttachmentOpened int64 `json:"attachment_opened"`
+	Errors           int64 `json:"errors"`
+	// attachmentOnly counts the emails whose recipient opened the
+	// attachment but neither clicked nor submitted: a failure that the
+	// funnel does not show.
+	attachmentOnly int64
 }
 
-// Failed is the number of emails whose recipient clicked the link or went
-// on to submit data.
-func (o OutcomeCounts) Failed() int64 { return o.Clicked + o.Submitted }
+// Failed is the number of emails whose recipient clicked the link, went on
+// to submit data, or opened the attachment.
+func (o OutcomeCounts) Failed() int64 { return o.Clicked + o.Submitted + o.attachmentOnly }
 
-func (o *OutcomeCounts) add(status string, reported bool) {
+func (o *OutcomeCounts) add(status string, reported, attachmentOpened bool) {
 	switch status {
 	case EventSent:
 		o.NoReaction++
@@ -76,6 +82,12 @@ func (o *OutcomeCounts) add(status string, reported bool) {
 	o.Delivered++
 	if reported {
 		o.Reported++
+	}
+	if attachmentOpened {
+		o.AttachmentOpened++
+		if status != EventClicked && status != EventDataSubmit {
+			o.attachmentOnly++
+		}
 	}
 }
 
@@ -100,24 +112,30 @@ type PositionRisk struct {
 // RecipientRisk is one person's record across all campaigns of an
 // organization together with the suggested follow-up.
 type RecipientRisk struct {
-	Email       string     `json:"email"`
-	FirstName   string     `json:"first_name"`
-	LastName    string     `json:"last_name"`
-	Position    string     `json:"position"`
-	Campaigns   int        `json:"campaigns"`
-	Opened      int        `json:"opened"`
-	Clicked     int        `json:"clicked"`
-	Submitted   int        `json:"submitted"`
-	Reported    int        `json:"reported"`
-	LastTested  time.Time  `json:"last_tested"`
-	LastFailure *time.Time `json:"last_failure"`
-	Risk        string     `json:"risk"`
-	Action      string     `json:"action"`
+	Email     string `json:"email"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+	Position  string `json:"position"`
+	Campaigns int    `json:"campaigns"`
+	Opened    int    `json:"opened"`
+	Clicked   int    `json:"clicked"`
+	Submitted int    `json:"submitted"`
+	Reported  int    `json:"reported"`
+	// AttachmentOpened is in how many campaigns the person opened the
+	// attachment.
+	AttachmentOpened int        `json:"attachment_opened"`
+	LastTested       time.Time  `json:"last_tested"`
+	LastFailure      *time.Time `json:"last_failure"`
+	Risk             string     `json:"risk"`
+	Action           string     `json:"action"`
 	// TrainBy is when the suggested training should have happened; nil when
 	// no training is suggested.
 	TrainBy *time.Time `json:"train_by"`
 	// RetestOn is when the person should receive the next simulation.
 	RetestOn time.Time `json:"retest_on"`
+	// failures is in how many campaigns the person clicked, submitted data
+	// or opened the attachment.
+	failures int
 }
 
 // RiskSummary counts people per risk level.
@@ -147,14 +165,16 @@ type OrganizationAnalytics struct {
 }
 
 type analyticsRow struct {
-	Email      string
-	FirstName  string
-	LastName   string
-	Position   string
-	Status     string
-	Reported   bool
-	SendDate   time.Time
-	LaunchDate time.Time
+	Email     string
+	FirstName string
+	LastName  string
+	Position  string
+	Status    string
+	Reported  bool
+	// AttachmentOpened is results.attachment_opened.
+	AttachmentOpened bool
+	SendDate         time.Time
+	LaunchDate       time.Time
 	// ScrubbedDate is set for a result of an anonymized campaign.
 	ScrubbedDate *time.Time
 }
@@ -184,7 +204,7 @@ func GetOrganizationAnalytics(oid int64) (OrganizationAnalytics, error) {
 	}
 	rows := []analyticsRow{}
 	err := db.Table("results").
-		Select("results.email, results.first_name, results.last_name, results.position, results.status, results.reported, results.send_date, campaigns.launch_date, campaigns.scrubbed_date").
+		Select("results.email, results.first_name, results.last_name, results.position, results.status, results.reported, results.attachment_opened, results.send_date, campaigns.launch_date, campaigns.scrubbed_date").
 		Joins("JOIN campaigns ON campaigns.id = results.campaign_id").
 		Where("campaigns.organization_id = ?", oid).
 		Order("results.send_date asc, results.id asc").
@@ -198,8 +218,8 @@ func GetOrganizationAnalytics(oid int64) (OrganizationAnalytics, error) {
 	order := []string{}
 	for _, row := range rows {
 		one := OutcomeCounts{}
-		one.add(row.Status, row.Reported)
-		out.Outcomes.add(row.Status, row.Reported)
+		one.add(row.Status, row.Reported, row.AttachmentOpened)
+		out.Outcomes.add(row.Status, row.Reported, row.AttachmentOpened)
 		if one.Delivered == 0 {
 			continue
 		}
@@ -223,6 +243,8 @@ func GetOrganizationAnalytics(oid int64) (OrganizationAnalytics, error) {
 		p.Clicked += int(one.Clicked)
 		p.Submitted += int(one.Submitted)
 		p.Reported += int(one.Reported)
+		p.AttachmentOpened += int(one.AttachmentOpened)
+		p.failures += int(one.Failed())
 		when := row.when()
 		if when.After(p.LastTested) {
 			p.LastTested = when
@@ -274,7 +296,7 @@ func GetOrganizationAnalytics(oid int64) (OrganizationAnalytics, error) {
 			pos = &PositionRisk{Position: label}
 			positions[label] = pos
 		}
-		pos.Outcomes.add(row.Status, row.Reported)
+		pos.Outcomes.add(row.Status, row.Reported, row.AttachmentOpened)
 	}
 	for _, pos := range positions {
 		if pos.Outcomes.Delivered == 0 {
@@ -305,7 +327,7 @@ func GetOrganizationAnalytics(oid int64) (OrganizationAnalytics, error) {
 		if riskOrder[a.Risk] != riskOrder[b.Risk] {
 			return riskOrder[a.Risk] < riskOrder[b.Risk]
 		}
-		if fa, fb := a.Clicked+a.Submitted, b.Clicked+b.Submitted; fa != fb {
+		if fa, fb := a.failures, b.failures; fa != fb {
 			return fa > fb
 		}
 		return strings.ToLower(a.Email) < strings.ToLower(b.Email)
@@ -319,10 +341,11 @@ func GetOrganizationAnalytics(oid int64) (OrganizationAnalytics, error) {
 //   - high:   submitted data at least once, or failed in two or more
 //     campaigns — train within 14 days of the last failure, test again 30
 //     days after it.
-//   - medium: clicked once — refresher within 30 days, test again after 90.
+//   - medium: failed once (clicked, or opened the attachment) — refresher
+//     within 30 days, test again after 90.
 //   - low:    never failed — next routine test 180 days after the last one.
 func (p *RecipientRisk) assess() {
-	failures := p.Clicked + p.Submitted
+	failures := p.failures
 	switch {
 	case p.Submitted > 0 || failures >= 2:
 		p.Risk, p.Action = RiskHigh, ActionTrainNow

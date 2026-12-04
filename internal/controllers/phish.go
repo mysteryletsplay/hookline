@@ -110,6 +110,10 @@ func (ps *PhishingServer) registerRoutes() {
 	router := mux.NewRouter()
 	fileServer := http.FileServer(unindexed.Dir("./internal/webui/static/endpoint/"))
 	router.PathPrefix("/static/").Handler(http.StripPrefix("/static/", fileServer))
+	// Registered before /track and the catch-all: the tracking picture of
+	// attachments, at the server root or below a campaign URL's path.
+	router.HandleFunc(models.AttachmentTrackingPath, ps.AttachmentTrackHandler)
+	router.HandleFunc("/{path:.*}"+models.AttachmentTrackingPath, ps.AttachmentTrackHandler)
 	router.HandleFunc("/track", ps.TrackHandler)
 	router.HandleFunc("/robots.txt", ps.RobotsHandler)
 	router.HandleFunc("/{path:.*}/track", ps.TrackHandler)
@@ -131,6 +135,46 @@ func (ps *PhishingServer) registerRoutes() {
 }
 
 // TrackHandler tracks emails as they are opened, updating the status for the given Result
+// AttachmentTrackHandler answers the tracking picture of an attachment and
+// records "Attachment Opened" for the recipient.
+//
+// Without a recipient id it answers the picture and records nothing, so
+// the address can be inserted as a linked picture in Office while the file
+// is prepared: Office loads the picture once when it is inserted.
+func (ps *PhishingServer) AttachmentTrackHandler(w http.ResponseWriter, r *http.Request) {
+	// Each recipient has an address of their own; nothing in between may
+	// answer a later open from its cache.
+	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Query().Get(models.RecipientParameter) == "" {
+		http.ServeFile(w, r, "internal/webui/static/images/pixel.png")
+		return
+	}
+	r, err := setupContext(r)
+	if err != nil {
+		if err != ErrInvalidRequest && err != ErrCampaignComplete {
+			log.Error(err)
+		}
+		http.NotFound(w, r)
+		return
+	}
+	// A test email: answer without recording anything.
+	if _, ok := ctx.Get(r, "result").(models.EmailRequest); ok {
+		http.ServeFile(w, r, "internal/webui/static/images/pixel.png")
+		return
+	}
+	// A transparency request asks what HookLine is; it is not an open.
+	if strings.HasSuffix(ctx.Get(r, "rid").(string), TransparencySuffix) {
+		ps.TransparencyHandler(w, r)
+		return
+	}
+	rs := ctx.Get(r, "result").(models.Result)
+	d := ctx.Get(r, "details").(models.EventDetails)
+	if err := rs.HandleAttachmentOpened(d); err != nil {
+		log.Error(err)
+	}
+	http.ServeFile(w, r, "internal/webui/static/images/pixel.png")
+}
+
 func (ps *PhishingServer) TrackHandler(w http.ResponseWriter, r *http.Request) {
 	r, err := setupContext(r)
 	if err != nil {
