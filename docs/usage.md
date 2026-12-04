@@ -2,6 +2,38 @@
 
 > ⚠️ Authorized security-awareness training only.
 
+## What's new in 0.3.0
+
+- **Security keys (FIDO2/WebAuthn)** as second step of the sign-in, with
+  several keys per account, a requirement per organization, reset by an
+  administrator or on the command line, and clone detection. The dashboard
+  signs in with a session of 12 hours instead of the permanent API key.
+  See *Signing in with a security key*.
+- **API keys can be disabled** per organization.
+- **Auditor role**: a read-only login for an organization. See *Roles*.
+- **Unique names** of templates, landing pages, sending profiles and
+  recipient groups within an organization; existing duplicates are renamed
+  to `Name (id)` by the upgrade.
+- **Audit log** (optional): sign-ins, account and organization changes,
+  campaign actions, exports and security-key events as JSON Lines, each
+  with its organization. See `docs/setup.md`.
+- **Anonymous campaigns** and **automatic completion** after a number of
+  days. See *Anonymous campaigns*.
+- **Send rate and CC** on sending profiles.
+- **Reporting mailbox**: OAuth2 sign-in for Microsoft 365 and Google,
+  visible login errors, counter for reports outside of campaigns.
+- **Tags** on templates, pages, sending profiles, groups and campaigns.
+- **Content packs**: export and import of templates and landing pages as
+  one file.
+- **NIST Phish Scale**: difficulty rating per campaign, trend on the
+  dashboard and in the PDF/Excel reports.
+- Under the hood: Go 1.26, `gorm.io/gorm`, `pressly/goose/v3`, updated
+  dependencies, and CI jobs for `gofmt`, `golangci-lint` and
+  `govulncheck`.
+
+Upgrading from an earlier version: see *Upgrading an existing
+installation* in `docs/setup.md`.
+
 ## Roles
 
 An organization is a tenant (one company). Its campaigns, groups,

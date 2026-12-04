@@ -393,6 +393,34 @@ created by GoPhish 0.12.1 or by HookLine up to 0.2.0, whose migrations were reco
 older migration library; the new one continues from the version stored in the
 `goose_db_version` table.
 
+### Upgrading to 0.3.0
+
+1. Back up the database (the `hookline-db` volume or the MySQL schema)
+   and keep `HOOKLINE_ENCRYPTION_KEY` at hand. The migrations have a Down
+   path, but a backup is the way back.
+2. Get the new images or the new source. On an instance without internet
+   access, build the images elsewhere, move them with `docker save` /
+   `docker load`, and take the new `docker-compose.yml`, `docker/` and
+   `.env.example` along.
+3. Compare `.env` with `.env.example`. Nothing new is mandatory:
+   `HOOKLINE_AUDIT_LOG_PATH` turns the audit log on, the
+   `HOOKLINE_WEBAUTHN_…` variables are only needed when security keys
+   should not be bound to `DOMAIN`.
+4. Start the stack (`docker compose up -d`). The backend applies the
+   migrations and then answers; check `docker compose logs backend`.
+
+What changes for users:
+
+- Everyone signs in once more: the dashboard now uses sessions instead of
+  the API key stored in the browser. API keys of scripts keep working.
+- Templates, landing pages, sending profiles and recipient groups that
+  shared a name within an organization were renamed to `Name (id)`;
+  campaigns keep pointing at the right ones. Scripts that look objects up
+  by name may need the new name.
+- Nobody needs a security key until one is registered or an organization
+  requires it. Decide on the domain first (see *Security keys*): keys are
+  bound to it.
+
 `migrations_prefix` in `config.json` stays as it is (`db/db_`). The migration files are read
 from `<migrations_prefix><db_name>/migrations`, so a custom prefix must point at a directory
 laid out like `db/` in this repository.
