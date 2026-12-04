@@ -33,6 +33,7 @@ Edit `.env`:
 | `HOOKLINE_INITIAL_ADMIN_PASSWORD` / `HOOKLINE_INITIAL_ADMIN_API_TOKEN` | Pin the bootstrap super-admin's temporary password / API key (first run only); leave the password empty to have one generated and printed to the backend log |
 | `HOOKLINE_DB_NAME` / `HOOKLINE_DB_PATH`                           | Leave empty for SQLite in the `hookline-db` volume; see "MySQL instead of SQLite" below |
 | `HOOKLINE_AUDIT_LOG_PATH`                                         | Optional: a file path turns the audit log on, e.g. `/data/audit.log`; see "Audit log" below |
+| `HOOKLINE_WEBAUTHN_RP_ID` and the other `HOOKLINE_WEBAUTHN_…`     | Optional: security keys work on `DOMAIN` without them; see "Security keys (FIDO2/WebAuthn)" below |
 
 > Losing `HOOKLINE_ENCRYPTION_KEY` makes all encrypted fields permanently unrecoverable — there is no
 > recovery path, by design (otherwise the key wouldn't be protecting anything). Back it up somewhere
@@ -167,8 +168,11 @@ HookLine can keep a record of who did what: one JSON object per line
 "audit_log": { "enabled": true, "path": "audit.log" }
 ```
 
-Recorded are: successful and failed sign-ins (with the reason), password
-changes, API key resets, users created/changed/deleted, organizations
+Recorded are: successful and failed sign-ins (with the reason and, for a
+success, the method: `password`, `webauthn` or `webauthn_registration`),
+sign-outs, password changes, API key resets, security keys
+registered/renamed/deleted/reset, a refused cloned key, changes to the
+sign-in policy of an organization, users created/changed/deleted, organizations
 created/changed/deleted, a Super Admin entering an organization, campaigns
 created/launched/completed/deleted and PDF/Excel exports.
 
@@ -187,6 +191,153 @@ without the log you asked for.
 
 Behind the bundled nginx the `source_ip` is taken from the forwarded
 client address; without a reverse proxy it is the connecting address.
+
+## Security keys (FIDO2/WebAuthn)
+
+Accounts can sign in with a FIDO2 security key (a USB/NFC key, or a
+passkey of the device) as second step after the password. How users
+register keys and how an organization makes them mandatory is described in
+`docs/usage.md`; this section is what the operator sets up.
+
+### What a key is bound to
+
+A key is registered for one **RP ID**, a domain name, and the browser only
+uses it on pages of that domain that are served over **HTTPS**. So HookLine
+needs:
+
+- a host name for the dashboard. An IP address does not work as RP ID.
+- HTTPS with a certificate the browser trusts. With a certificate warning
+  that was clicked away, browsers refuse WebAuthn.
+- the exact address users type, as origin (scheme, host and port).
+
+With Docker nothing has to be configured: the RP ID is `DOMAIN` and the
+origin is `https://<DOMAIN>`. Set the variables only if that does not fit:
+
+| Variable / `config.json` (`webauthn`)                         | Meaning |
+|----------------------------------------------------------------|---------|
+| `HOOKLINE_WEBAUTHN_RP_ID` / `rp_id`                            | The domain keys are bound to, without scheme and port: `hookline.example.com`. Empty in `config.json` (and no variable): security keys are switched off. |
+| `HOOKLINE_WEBAUTHN_RP_ORIGINS` / `rp_origins`                  | The addresses the dashboard is opened under, separated by commas in the variable. Default: `https://<rp_id>`. Name it when a port is part of the address: `https://hookline.example.com:8443`. |
+| `HOOKLINE_WEBAUTHN_RP_DISPLAY_NAME` / `rp_display_name`        | The name the browser shows while it asks for the key. Default: `HookLine`. |
+| `HOOKLINE_WEBAUTHN_REQUIRED_FOR_SUPER_ADMIN` / `required_for_super_admin` | Not set (default): a Super Admin needs a key as soon as they have registered one, and cannot delete the last one. `true`: every Super Admin has to register a key at the next sign-in. `false`: a Super Admin is never obliged to have one: a registered key is still asked for at sign-in, but the last one may be deleted. |
+
+```json
+"webauthn": {
+  "rp_id": "hookline.example.com",
+  "rp_display_name": "HookLine",
+  "rp_origins": ["https://hookline.example.com"],
+  "required_for_super_admin": true
+}
+```
+
+**Do not change the RP ID later.** Keys registered for the old one cannot
+be used for the new one; every user would have to be reset (see below) and
+register again. For the same reason, choose the final domain before the
+first key is registered. A parent domain is allowed as RP ID
+(`example.com` for a dashboard at `hookline.example.com`), but then every
+other site below it could ask for the same keys; use the full host name
+unless you have a reason.
+
+If an account needs a key (it has one, or its organization requires one)
+and the server has no `rp_id`, the sign-in is refused with an error rather
+than let through with the password alone. An organization cannot switch the
+requirement on while security keys are not configured.
+
+### Offline lab without a public domain
+
+Let's Encrypt cannot issue a certificate for an instance without internet
+access, and the self-signed placeholder certificate is not enough. Give the
+instance a name and a certificate of your own that the clients trust:
+
+1. Choose a name, e.g. `hookline.lab.internal`, and set `DOMAIN` to it.
+2. Make the name resolve on every client: an entry in the internal DNS, or
+   a line in the hosts file (`/etc/hosts`,
+   `C:\Windows\System32\drivers\etc\hosts`):
+
+   ```
+   10.20.0.15   hookline.lab.internal
+   ```
+
+3. Create a small certificate authority and a server certificate with the
+   name as subject alternative name:
+
+   ```bash
+   openssl req -x509 -newkey rsa:4096 -sha256 -days 3650 -nodes -keyout lab-ca.key -out lab-ca.crt -subj "/CN=HookLine Lab CA"
+   ```
+
+   ```bash
+   openssl req -newkey rsa:2048 -nodes -keyout privkey.pem -out hookline.csr -subj "/CN=hookline.lab.internal"
+   ```
+
+   ```bash
+   printf "subjectAltName=DNS:hookline.lab.internal\nextendedKeyUsage=serverAuth\n" > san.ext
+   ```
+
+   ```bash
+   openssl x509 -req -in hookline.csr -CA lab-ca.crt -CAkey lab-ca.key -CAcreateserial -days 825 -sha256 -extfile san.ext -out fullchain.pem
+   ```
+
+4. Put `fullchain.pem` and `privkey.pem` where nginx looks for the
+   certificate of the domain: `/etc/letsencrypt/live/<DOMAIN>/` in the
+   `certbot-conf` volume. nginx mounts that volume read-only, so copy
+   them in through the `tls-init` service (run from the directory that
+   holds the two files and name the compose file if it is elsewhere),
+   then restart nginx. Skip step 3 of this guide
+   (`init-letsencrypt.sh`); it needs the internet.
+
+   ```bash
+   docker compose run --rm -v "$PWD:/in:ro" --entrypoint sh tls-init -c 'mkdir -p "/etc/letsencrypt/live/$DOMAIN" && cp /in/fullchain.pem /in/privkey.pem "/etc/letsencrypt/live/$DOMAIN/"'
+   ```
+
+   ```bash
+   docker compose restart nginx
+   ```
+
+5. Import `lab-ca.crt` as trusted root certificate authority on every
+   client (Windows: *Manage computer certificates → Trusted Root
+   Certification Authorities*; macOS: Keychain Access, *Always Trust*;
+   Linux/Firefox: the browser's certificate settings). Keep `lab-ca.key`
+   offline; whoever has it can issue certificates these clients trust.
+
+The browser must show the page as secure without a warning. Then security
+keys work exactly as with a public domain. `http://localhost` is the one
+exception browsers make to the HTTPS rule; it is useful for development
+(`rp_id` `localhost`, origin `http://localhost:<port>`) and nothing else.
+
+### Lost keys
+
+A user who has lost their only key cannot sign in. Their Org Admin (or a
+Super Admin) removes the keys under *Users → Reset keys*; the user then
+signs in with the password and, if a key is required, registers a new one
+on the spot. When nobody is left who can do that — the only Super Admin
+lost the key — reset it on the server:
+
+```bash
+docker compose exec backend /app/hookline reset-webauthn --user admin
+```
+
+The command removes all keys of the account and ends its sessions; the
+password stays as it is. It is written to the audit log
+(`webauthn_reset`, `"via": "cli"`), like a reset in the dashboard. Whoever
+can run it has access to the database anyway.
+
+### Sessions and API keys
+
+The dashboard no longer works with the permanent API key of the account. A
+sign-in creates a session that ends at sign-out or after 12 hours; only its
+hash is stored. Sessions live in the database, so they survive a restart of
+the backend. A sign-in that is waiting for its key does not: challenges are
+kept in memory for five minutes, and after a restart the user starts again
+with the password.
+
+API keys are a second way in that asks for no security key. That is
+intended, scripts cannot touch a key, but it means a leaked API key gets
+around the second factor. An organization that does not use the API can
+switch its keys off (*Settings → Security → Disable API keys*), see
+`docs/usage.md`.
+
+The old GoPhish interface of the backend (port 3333 without `/api`, not
+reachable through the bundled nginx) only knows passwords. It refuses
+accounts that have a security key or need one.
 
 ## IMAP with OAuth2 (Microsoft 365, Google)
 

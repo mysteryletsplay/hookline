@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/gorilla/mux"
+	"github.com/hookline/hookline/internal/fido2"
 	mid "github.com/hookline/hookline/internal/middleware"
 	"github.com/hookline/hookline/internal/middleware/ratelimit"
 	"github.com/hookline/hookline/internal/models"
@@ -23,6 +24,8 @@ type Server struct {
 	limiter *ratelimit.PostLimiter
 	// oauthStates holds the mailbox OAuth2 sign-ins in progress.
 	oauthStates *oauthStates
+	// ceremonies holds the WebAuthn challenges waiting for an answer.
+	ceremonies *fido2.Store
 }
 
 // NewServer returns a new instance of the API handler with the provided
@@ -34,6 +37,7 @@ func NewServer(options ...ServerOption) *Server {
 		worker:      defaultWorker,
 		limiter:     defaultLimiter,
 		oauthStates: newOAuthStates(),
+		ceremonies:  fido2.NewStore(),
 	}
 	for _, opt := range options {
 		opt(as)
@@ -63,6 +67,9 @@ func (as *Server) registerRoutes() {
 	// without passing through RequireAPIKey, which a caller exchanging
 	// credentials for an API key cannot yet present.
 	root.HandleFunc("/api/login", as.Login).Methods("POST", "OPTIONS")
+	// The second login step: its single-use token stands for the password
+	// that was already checked.
+	root.HandleFunc("/api/login/webauthn", as.LoginWebAuthn).Methods("POST", "OPTIONS")
 	// Neither can the provider's redirect at the end of an OAuth2 sign-in;
 	// its single-use state takes the place of the API key.
 	root.HandleFunc(OAuthCallbackPath, as.IMAPOAuthCallback).Methods("GET")
@@ -74,6 +81,11 @@ func (as *Server) registerRoutes() {
 	router.HandleFunc("/imap/oauth/authorize", as.IMAPOAuthAuthorize)
 	router.HandleFunc("/imap/oauth/disconnect", as.IMAPOAuthDisconnect)
 	router.HandleFunc("/reset", as.Reset)
+	router.HandleFunc("/logout", as.Logout)
+	router.HandleFunc("/webauthn/credentials", as.WebAuthnCredentials)
+	router.HandleFunc("/webauthn/credentials/{id:[0-9]+}", as.WebAuthnCredential)
+	router.HandleFunc("/webauthn/register/begin", as.WebAuthnRegisterBegin)
+	router.HandleFunc("/webauthn/register/finish", as.WebAuthnRegisterFinish)
 	router.HandleFunc("/campaigns/", as.Campaigns)
 	router.HandleFunc("/campaigns/summary", as.CampaignsSummary)
 	router.HandleFunc("/campaigns/{id:[0-9]+}", as.Campaign)
@@ -110,9 +122,11 @@ func (as *Server) registerRoutes() {
 	router.HandleFunc("/library/{key}/import", as.LibraryImport)
 	router.HandleFunc("/users/", mid.Use(as.Users, mid.RequirePermission(models.PermissionModifySystem)))
 	router.HandleFunc("/users/{id:[0-9]+}", mid.Use(as.User))
+	router.HandleFunc("/users/{id:[0-9]+}/webauthn", mid.Use(as.UserWebAuthnReset, mid.RequirePermission(models.PermissionModifySystem)))
 	router.HandleFunc("/organizations/", mid.Use(as.Organizations, mid.RequirePermission(models.PermissionManageOrganizations)))
 	router.HandleFunc("/organizations/{id:[0-9]+}", mid.Use(as.Organization, mid.RequirePermission(models.PermissionManageOrganizations)))
 	router.HandleFunc("/organizations/me", as.CurrentOrganization)
+	router.HandleFunc("/organizations/me/security", mid.Use(as.OrganizationSecurity, mid.RequirePermission(models.PermissionModifySystem)))
 	router.HandleFunc("/organizations/overview", mid.Use(as.OrganizationsOverview, mid.RequirePermission(models.PermissionManageOrganizations)))
 	router.HandleFunc("/util/send_test_email", as.SendTestEmail)
 	router.HandleFunc("/import/group", as.ImportGroup)

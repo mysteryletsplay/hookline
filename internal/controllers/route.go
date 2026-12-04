@@ -19,6 +19,7 @@ import (
 	"github.com/hookline/hookline/internal/config"
 	ctx "github.com/hookline/hookline/internal/context"
 	"github.com/hookline/hookline/internal/controllers/api"
+	"github.com/hookline/hookline/internal/fido2"
 	log "github.com/hookline/hookline/internal/logger"
 	mid "github.com/hookline/hookline/internal/middleware"
 	"github.com/hookline/hookline/internal/middleware/ratelimit"
@@ -416,6 +417,14 @@ func (as *AdminServer) Login(w http.ResponseWriter, r *http.Request) {
 		}
 		if u.AccountLocked {
 			as.handleInvalidLogin(w, r, "Account Locked")
+			return
+		}
+		// This legacy login knows only the password. An account that has
+		// a security key, or must have one, cannot use it to get around
+		// the second step.
+		keys, err := models.CountWebAuthnCredentials(u.Id)
+		if err != nil || keys > 0 || fido2.Required(u, keys) {
+			as.handleInvalidLogin(w, r, "This account signs in with a security key. Use the HookLine web interface.")
 			return
 		}
 		u.LastLogin = time.Now().UTC()

@@ -59,11 +59,82 @@ A few things are deliberately stricter than upstream GoPhish:
   duplicates by appending their id, e.g. `Payroll (17)`; the oldest one
   keeps its name and nothing is deleted.
 - **Audit log.** Optional, see `docs/setup.md`.
+- **Security keys and sessions.** See the next section.
 
 Each user belongs to exactly one organization (`organization_id`), and so
 does every campaign, group, template, page and sending profile. Upgrading
 an existing database moves each object to the organization of the user who
 created it.
+
+## Signing in with a security key (FIDO2/WebAuthn)
+
+A security key is a second step after the password: a USB or NFC key, or a
+passkey of the device (Windows Hello, Touch ID, a phone). It only works on
+the real address of the dashboard, so a password typed into a look-alike
+page is not enough to sign in. The server side is described in
+`docs/setup.md` (HTTPS and a domain are required).
+
+**Registering.** *Settings → Security → Add security key*, give it a name
+and touch the key. An account can hold up to ten keys. Register a second
+one and keep it somewhere safe: with a single key, losing it means waiting
+for an administrator. From the first key on, the password alone no longer
+signs the account in.
+
+**Signing in.** After the password the browser asks for the key. The step
+has to be finished within five minutes and its challenge is used once; a
+sign-in that took too long starts again with the password. Attempts on the
+second step are throttled like passwords. The PIN or fingerprint of the key
+is asked for when the key supports it (user verification *preferred*); the
+make of the key is not checked (attestation *none*).
+
+**Who needs one.**
+
+| Account                         | Key needed |
+|---------------------------------|------------|
+| Any account with a registered key | Always |
+| Users of an organization with *Require a security key* | Always. Who has none registers one at the next sign-in, right after the password (and after choosing a new password, if that is due), and is only let in afterwards. Nobody is locked out by switching the policy on. |
+| Super Admin                     | As soon as they have registered a key; the operator can make it mandatory from the start (`required_for_super_admin`, `docs/setup.md`). |
+
+The policy is set per organization by its Org Admin, or by a Super Admin
+working in it, under *Settings → Security*
+(`PUT /api/organizations/me/security`). The last key of an account cannot
+be deleted while one is required.
+
+**Lost key.** An Org Admin resets the keys of a user of their own
+organization, a Super Admin of anyone: *Users → Reset keys*
+(`DELETE /api/users/{id}/webauthn`). All keys of the user are removed and
+their sessions end; with the password they get in again and, if a key is
+required, register a new one first. An Org Admin cannot reset a Super
+Admin or a user of another organization. For the last Super Admin there is
+`hookline reset-webauthn --user <name>` on the server.
+
+**Cloned keys.** Keys count their uses. An answer whose counter is not
+higher than the last one seen means there are two copies of the key: the
+sign-in is refused and `webauthn_clone_detected` is written to the audit
+log. Reset the keys of that account and register a new one. (Passkeys that
+are synchronised between devices always report zero and are not affected.)
+
+**Sessions.** The dashboard works with a session that ends at sign-out or
+after 12 hours, not with the API key. A password set by an administrator
+ends the sessions of that account, and so does a key reset.
+
+**API keys.** An API key keeps working without a security key, because a
+script cannot touch one. Treat it like a password that skips the second
+step: give it only to scripts that need it, and reset it under *Settings →
+Account* when in doubt. An organization that does not use the API should
+switch it off with *Settings → Security → Disable API keys*: requests with
+an API key of that organization are then refused with 403, new sign-ins no
+longer return one, and the dashboard is not affected. Managing one's own
+security keys needs a dashboard session; an API key cannot register,
+rename or delete them.
+
+**Audit log.** `login_success` carries the `method` (`password`,
+`webauthn`, `webauthn_registration`); `login_failure` the reason
+(`webauthn_failed`, `webauthn_challenge_invalid`,
+`webauthn_clone_detected`, `webauthn_not_configured`). Further events:
+`webauthn_credential_registered`, `webauthn_credential_renamed`,
+`webauthn_credential_deleted`, `webauthn_reset`,
+`webauthn_clone_detected`, `organization_security_changed` and `logout`.
 
 ## Running a campaign
 

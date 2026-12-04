@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hookline/hookline/internal/auth"
+	"github.com/hookline/hookline/internal/fido2"
 	log "github.com/hookline/hookline/internal/logger"
 	"github.com/hookline/hookline/internal/models"
 )
@@ -29,6 +30,14 @@ type loginResponse struct {
 	Success bool   `json:"success"`
 	Message string `json:"message"`
 	ApiKey  string `json:"api_key,omitempty"`
+	// Token is the session token the web interface sends as its Bearer
+	// token until ExpiresDate. Unlike the API key it ends with a logout.
+	Token       string     `json:"token,omitempty"`
+	ExpiresDate *time.Time `json:"expires_date,omitempty"`
+	// LoginToken and WebAuthn are set, with status 202, when the password
+	// was right and the login continues at /api/login/webauthn.
+	LoginToken string        `json:"login_token,omitempty"`
+	WebAuthn   *webAuthnStep `json:"webauthn,omitempty"`
 	// PasswordChangeRequired tells the client that the credentials were
 	// correct but the login must be repeated with a new_password.
 	PasswordChangeRequired bool `json:"password_change_required,omitempty"`
@@ -37,6 +46,14 @@ type loginResponse struct {
 	// (it's never considered "empty"), which would otherwise leak a
 	// zero-valued user object in error responses.
 	User *models.User `json:"user,omitempty"`
+}
+
+// webAuthnStep tells the client what to do with its security key: use a
+// registered one ("login") or register the first one ("register"). Options
+// are the publicKey options for navigator.credentials.get or .create.
+type webAuthnStep struct {
+	Mode    string `json:"mode"`
+	Options any    `json:"options"`
 }
 
 // maxLoginUsernameLength bounds what is accepted (and used as part of a
@@ -65,8 +82,12 @@ var dummyPasswordHash = func() string {
 // directly since RequireAPIKey never accepts a session cookie.
 //
 // Attempts are rate limited per remote address and username. An account
-// flagged password_change_required only gets its key once the request also
+// flagged password_change_required only gets in once the request also
 // carries a new_password that satisfies the password policy.
+//
+// An account with a security key, or one whose organization requires
+// one, is answered with 202 and a login_token instead: the login is then
+// completed at /api/login/webauthn (see LoginWebAuthn).
 func (as *Server) Login(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	if r.Method == "OPTIONS" {
@@ -128,7 +149,7 @@ func (as *Server) Login(w http.ResponseWriter, r *http.Request) {
 		JSONResponse(w, loginResponse{Success: false, Message: "Account locked"}, http.StatusForbidden)
 		return
 	}
-	passwordChanged := false
+	newHash := ""
 	if u.PasswordChangeRequired {
 		if lr.NewPassword == "" {
 			failed(audit.ReasonPasswordChange, &u)
@@ -143,15 +164,63 @@ func (as *Server) Login(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, loginResponse{Success: false, Message: err.Error(), PasswordChangeRequired: true}, http.StatusBadRequest)
 			return
 		}
-		hash, err := auth.GeneratePasswordHash(lr.NewPassword)
+		newHash, err = auth.GeneratePasswordHash(lr.NewPassword)
 		if err != nil {
 			log.Error(err)
 			JSONResponse(w, loginResponse{Success: false, Message: "Error setting the new password"}, http.StatusInternalServerError)
 			return
 		}
-		u.Hash = hash
+	}
+	// The password is right. Whoever has a security key, or must have one,
+	// continues with the second step; the new password is only stored once
+	// that has succeeded as well.
+	credentials, err := models.GetWebAuthnCredentials(u.Id)
+	if err != nil {
+		log.Error(err)
+		JSONResponse(w, loginResponse{Success: false, Message: "Error completing the login"}, http.StatusInternalServerError)
+		return
+	}
+	if len(credentials) == 0 && !fido2.Required(u, 0) {
+		as.completeLogin(w, u, newHash, clientIP, "password")
+		return
+	}
+	if !fido2.Enabled() {
+		// Never fall back to the password alone.
+		log.Errorf("login of %s needs a security key, but the webauthn section of the configuration is missing", u.Username)
+		failed(audit.ReasonWebAuthnUnavailable, &u)
+		JSONResponse(w, loginResponse{Success: false, Message: "This account signs in with a security key, which is not configured on this server. Ask your administrator."}, http.StatusServiceUnavailable)
+		return
+	}
+	step := &webAuthnStep{}
+	ceremony := fido2.Ceremony{UserID: u.Id, NewPasswordHash: newHash}
+	if len(credentials) > 0 {
+		options, session, err := fido2.BeginLogin(u, credentials)
+		if err != nil {
+			log.Error(err)
+			JSONResponse(w, loginResponse{Success: false, Message: "Error starting the security key sign-in"}, http.StatusInternalServerError)
+			return
+		}
+		step.Mode, step.Options = fido2.KindLogin, options
+		ceremony.Kind, ceremony.Session = fido2.KindLogin, *session
+	} else {
+		options, session, err := fido2.BeginRegistration(u, credentials)
+		if err != nil {
+			log.Error(err)
+			JSONResponse(w, loginResponse{Success: false, Message: "Error starting the security key registration"}, http.StatusInternalServerError)
+			return
+		}
+		step.Mode, step.Options = fido2.KindLoginRegistration, options
+		ceremony.Kind, ceremony.Session = fido2.KindLoginRegistration, *session
+	}
+	JSONResponse(w, loginResponse{Success: true, Message: "Security key required", LoginToken: as.ceremonies.Put(ceremony), WebAuthn: step}, http.StatusAccepted)
+}
+
+// completeLogin finishes a login whose every step has succeeded: it stores
+// a password chosen on the way, starts the session and answers with it.
+func (as *Server) completeLogin(w http.ResponseWriter, u models.User, newHash, clientIP, method string) {
+	if newHash != "" {
+		u.Hash = newHash
 		u.PasswordChangeRequired = false
-		passwordChanged = true
 	}
 	u.LastLogin = time.Now().UTC()
 	if err := models.PutUser(&u); err != nil {
@@ -159,11 +228,25 @@ func (as *Server) Login(w http.ResponseWriter, r *http.Request) {
 		JSONResponse(w, loginResponse{Success: false, Message: "Error completing the login"}, http.StatusInternalServerError)
 		return
 	}
-	if passwordChanged {
+	token, session, err := models.CreateSession(u.Id)
+	if err != nil {
+		log.Error(err)
+		JSONResponse(w, loginResponse{Success: false, Message: "Error completing the login"}, http.StatusInternalServerError)
+		return
+	}
+	if newHash != "" {
 		audit.Record(audit.Event{Event: audit.EventPasswordChanged, Outcome: audit.OutcomeSuccess, OrganizationID: u.OrganizationId,
 			Actor: auditActor(u), Target: userTarget(u), SourceIP: clientIP, Details: map[string]any{"forced": true}})
 	}
 	audit.Record(audit.Event{Event: audit.EventLoginSuccess, Outcome: audit.OutcomeSuccess, OrganizationID: u.OrganizationId,
-		Actor: auditActor(u), SourceIP: clientIP})
-	JSONResponse(w, loginResponse{Success: true, Message: "Login successful", ApiKey: u.ApiKey, User: &u}, http.StatusOK)
+		Actor: auditActor(u), SourceIP: clientIP, Details: map[string]any{"method": method}})
+	u.SecurityKeys, _ = models.CountWebAuthnCredentials(u.Id)
+	res := loginResponse{Success: true, Message: "Login successful", Token: token, ExpiresDate: &session.ExpiresDate, User: &u}
+	// The API key is still handed out for scripts that sign in to fetch
+	// it, unless the organization has switched API keys off.
+	if u.Organization.APIKeysDisabled {
+		u.ApiKey = ""
+	}
+	res.ApiKey = u.ApiKey
+	JSONResponse(w, res, http.StatusOK)
 }

@@ -10,6 +10,7 @@ A modern, open-source **phishing simulation & security-awareness platform**. Hoo
 ## Features
 
 - Multi-tenant: one **organization** per company with its own users, recipients, templates and campaigns; a root account sees all and can work inside each
+- Sign-in with **FIDO2/WebAuthn security keys** as second step, mandatory per organization if wanted; expiring dashboard sessions
 - AES-256-GCM encryption for sensitive fields at rest (idea taken from Anglerphish, implemented independently)
 - Modern **React + TypeScript + Tailwind** dashboard (replaces the legacy UI)
 - Recharts-based campaign reporting dashboard (funnel, per-department stats, recipient drill-down, timeline)

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { organizationsApi, usersApi, ROLES, type Organization, type User } from '../lib/api'
+import { organizationsApi, securityKeysApi, usersApi, ROLES, type Organization, type User } from '../lib/api'
 import { useAuth } from '../context/useAuth'
 import { errorMessage, useLoad } from '../lib/useLoad'
 import {
@@ -30,7 +30,24 @@ export default function Users() {
   const [editing, setEditing] = useState<User | 'new' | null>(null)
   const [deleting, setDeleting] = useState<User | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [resetting, setResetting] = useState<User | null>(null)
+  const [resetError, setResetError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+
+  async function handleReset() {
+    if (!resetting) return
+    setBusy(true)
+    setResetError(null)
+    try {
+      await securityKeysApi.resetUser(resetting.id)
+      setResetting(null)
+      reload()
+    } catch (err) {
+      setResetError(errorMessage(err, 'Could not reset the security keys'))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function handleDelete() {
     if (!deleting) return
@@ -69,6 +86,7 @@ export default function Users() {
             <th>Role</th>
             <th>Organization</th>
             <th>Last sign-in</th>
+            <th>Security keys</th>
             <th>Status</th>
             <th />
           </tr>
@@ -90,6 +108,7 @@ export default function Users() {
               <td className="text-slate-300">{u.role?.name}</td>
               <td className="text-slate-400">{u.organization?.name ?? '—'}</td>
               <td className="text-slate-400">{formatDate(u.last_login)}</td>
+              <td className="text-slate-400">{u.security_keys ? u.security_keys : '—'}</td>
               <td>
                 {u.account_locked ? (
                   <Badge tone="bad">Locked</Badge>
@@ -103,6 +122,18 @@ export default function Users() {
                 <Button variant="ghost" size="sm" onClick={() => setEditing(u)}>
                   Edit
                 </Button>
+                {u.id !== me?.id && !!u.security_keys && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setResetError(null)
+                      setResetting(u)
+                    }}
+                  >
+                    Reset keys
+                  </Button>
+                )}
                 {u.id !== me?.id && (
                   <Button
                     variant="ghost"
@@ -130,6 +161,24 @@ export default function Users() {
             setEditing(null)
             reload()
           }}
+        />
+      )}
+      {resetting && (
+        <ConfirmDialog
+          title="Reset security keys"
+          text={
+            <>
+              Remove every security key of <strong className="text-slate-100">{resetting.username}</strong> and sign
+              them out? They then sign in with their password and, where a key is required, register a new one at
+              that sign-in. Do this only when you are sure who is asking: until then the password alone opens the
+              account.
+            </>
+          }
+          confirmLabel="Reset keys"
+          busy={busy}
+          error={resetError}
+          onConfirm={handleReset}
+          onClose={() => setResetting(null)}
         />
       )}
       {deleting && (

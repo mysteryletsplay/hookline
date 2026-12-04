@@ -42,6 +42,7 @@ import (
 	"github.com/hookline/hookline/internal/controllers"
 	"github.com/hookline/hookline/internal/crypto"
 	"github.com/hookline/hookline/internal/dialer"
+	"github.com/hookline/hookline/internal/fido2"
 	"github.com/hookline/hookline/internal/imap"
 	log "github.com/hookline/hookline/internal/logger"
 	"github.com/hookline/hookline/internal/middleware"
@@ -70,6 +71,9 @@ var (
 
 	migrateEncryptionCmd    = kingpin.Command("migrate-encryption", "Encrypt existing plaintext SMTP/IMAP credentials and captured event data with HOOKLINE_ENCRYPTION_KEY.")
 	migrateEncryptionDryRun = migrateEncryptionCmd.Flag("dry-run", "Report what would be encrypted without changing the database.").Bool()
+
+	resetWebAuthnCmd  = kingpin.Command("reset-webauthn", "Remove every security key of a user and end their sessions, so they can sign in with their password again.")
+	resetWebAuthnUser = resetWebAuthnCmd.Flag("user", "Username of the account.").Required().String()
 )
 
 func main() {
@@ -90,6 +94,9 @@ func main() {
 		return
 	case migrateEncryptionCmd.FullCommand():
 		runMigrateEncryption(*configPath, *migrateEncryptionDryRun)
+		return
+	case resetWebAuthnCmd.FullCommand():
+		runResetWebAuthn(*configPath, *resetWebAuthnUser)
 		return
 	}
 
@@ -124,6 +131,13 @@ func main() {
 	}
 	if audit.Enabled() {
 		log.Infof("Writing the audit log to %s", conf.AuditLog.Path)
+	}
+
+	if err = fido2.Setup(conf.WebAuthn); err != nil {
+		log.Fatal(err)
+	}
+	if fido2.Enabled() {
+		log.Infof("Security keys (WebAuthn) are enabled for %s", fido2.RPID())
 	}
 
 	// Provide the option to disable the built-in mailer
@@ -226,6 +240,52 @@ func runMigrateEncryption(configPath string, dryRun bool) {
 	if dryRun {
 		fmt.Println("Dry run: no changes were made. Re-run without --dry-run to apply.")
 	}
+}
+
+// runResetWebAuthn removes the security keys of a user from the command
+// line: the way back in when nobody is left who could do it in the web
+// interface, e.g. the only Super Admin lost their key.
+func runResetWebAuthn(configPath, username string) {
+	conf, err := config.LoadConfig(configPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := log.Setup(conf.Logging); err != nil {
+		log.Fatal(err)
+	}
+	if err := audit.Setup(conf.AuditLog); err != nil {
+		log.Fatal(err)
+	}
+	if err := models.Setup(conf); err != nil {
+		log.Fatal(err)
+	}
+	removed, err := resetWebAuthn(username)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Printf("Removed %d security key(s) of %s and ended their sessions.\n", removed, username)
+	fmt.Println("They can now sign in with their password. Where a key is required, they register a new one at that login.")
+}
+
+// resetWebAuthn does the work of runResetWebAuthn on a set up database.
+func resetWebAuthn(username string) (int, error) {
+	u, err := models.GetUserByUsername(username)
+	if err != nil {
+		return 0, fmt.Errorf("no user named %q", username)
+	}
+	removed, err := models.DeleteWebAuthnCredentials(u.Id)
+	if err != nil {
+		return 0, err
+	}
+	if err := models.DeleteUserSessions(u.Id); err != nil {
+		return removed, err
+	}
+	audit.Record(audit.Event{Event: audit.EventWebAuthnReset, Outcome: audit.OutcomeSuccess, OrganizationID: u.OrganizationId,
+		Actor:   &audit.Actor{Username: "cli"},
+		Target:  &audit.Target{Type: "user", ID: u.Id, Name: u.Username},
+		Details: map[string]any{"credentials_removed": removed, "via": "cli"}})
+	return removed, nil
 }
 
 // logShutdown records a component that did not stop cleanly.

@@ -1,11 +1,15 @@
 // HookLine API client.
 //
 // Auth model: the backend's /api/ routes are protected by RequireAPIKey,
-// which accepts either `?api_key=` or `Authorization: Bearer <key>`
-// (internal/middleware/middleware.go). The one exception is POST /api/login
-// (internal/controllers/api/login.go), which exchanges a username+password
-// for that API key and requires no prior auth — that's the only call this
-// client makes without the Authorization header attached.
+// which accepts `Authorization: Bearer <token>` (internal/middleware). The
+// token this client sends is the one of its login session, which expires
+// and ends with a logout; a script would send the API key of a user
+// instead. POST /api/login exchanges username and password for the session
+// and, for an account with a security key, continues at
+// /api/login/webauthn (internal/controllers/api/login.go, webauthn.go).
+// Those two are the only calls made without the Authorization header.
+
+import { createCredential, getCredential, type WebAuthnOptions } from './webauthn'
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? '/api'
 const STORAGE_KEY = 'hookline_api_key'
@@ -22,8 +26,9 @@ export class ApiError extends Error {
   }
 }
 
-// sessionStorage, not localStorage: the key is a full-access credential, so
-// it should not outlive the tab.
+// The session token. sessionStorage, not localStorage: it is a full-access
+// credential, so it should not outlive the tab. (The name of the storage
+// key dates from when this was the API key itself.)
 export function getStoredApiKey(): string | null {
   return sessionStorage.getItem(STORAGE_KEY)
 }
@@ -83,6 +88,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const text = await res.text()
   const data = text ? JSON.parse(text) : null
   if (!res.ok) {
+    // The session has expired or was ended (sign-out elsewhere, a reset by
+    // an administrator): back to the login page.
+    if (res.status === 401 && getStoredApiKey() && !path.startsWith('/login')) {
+      sessionStorage.clear()
+      window.location.assign('/login')
+    }
     const message = data?.message || data?.Message || `Request failed with status ${res.status}`
     throw new ApiError(message, res.status, data?.password_change_required === true)
   }
@@ -136,6 +147,8 @@ export interface Organization {
   slug: string
   created_date: string
   modified_date: string
+  require_fido2?: boolean
+  api_keys_disabled?: boolean
 }
 
 export interface User {
@@ -149,6 +162,8 @@ export interface User {
   password_change_required: boolean
   account_locked: boolean
   last_login: string
+  /** Number of registered security keys. Filled in at login and in the user list. */
+  security_keys?: number
 }
 
 export interface Campaign {
@@ -257,29 +272,115 @@ export interface RecipientHistoryEntry {
 export interface LoginResponse {
   success: boolean
   message: string
-  api_key?: string
+  token?: string
   password_change_required?: boolean
   user?: User
+  login_token?: string
+  webauthn?: { mode: 'login' | 'register'; options: WebAuthnOptions }
+}
+
+/**
+ * The password was right, and the login continues with a security key:
+ * "login" uses a registered one, "register" sets up the first one because
+ * the account must have a key.
+ */
+export interface SecurityKeyStep {
+  loginToken: string
+  mode: 'login' | 'register'
+  options: WebAuthnOptions
+}
+
+function signedIn(res: LoginResponse): User {
+  if (!res.success || !res.token || !res.user) {
+    throw new ApiError(res.message || 'Login failed', 401)
+  }
+  setStoredApiKey(res.token)
+  return res.user
 }
 
 // newPassword is only sent when the server asked for it (ApiError with
-// passwordChangeRequired set): the account then gets the new password and
-// its API key in one step.
-export async function login(username: string, password: string, newPassword?: string): Promise<User> {
+// passwordChangeRequired set). Resolves with the user, or with the
+// security key step that completeSecurityKeyLogin finishes.
+export async function login(username: string, password: string, newPassword?: string): Promise<User | SecurityKeyStep> {
   const res = await request<LoginResponse>('/login', {
     method: 'POST',
     body: JSON.stringify({ username, password, new_password: newPassword }),
   })
-  if (!res.success || !res.api_key || !res.user) {
-    throw new ApiError(res.message || 'Login failed', 401)
+  if (res.login_token && res.webauthn) {
+    return { loginToken: res.login_token, mode: res.webauthn.mode, options: res.webauthn.options }
   }
-  setStoredApiKey(res.api_key)
-  return res.user
+  return signedIn(res)
+}
+
+/**
+ * Asks the security key and completes the login. A DOMException means the
+ * browser returned nothing (cancelled, timed out): the step can be tried
+ * again. An ApiError means the server refused it, which uses the step up.
+ */
+export async function completeSecurityKeyLogin(step: SecurityKeyStep, name?: string): Promise<User> {
+  const credential = step.mode === 'register' ? await createCredential(step.options) : await getCredential(step.options)
+  const res = await request<LoginResponse>('/login/webauthn', {
+    method: 'POST',
+    body: JSON.stringify({ login_token: step.loginToken, name, credential }),
+  })
+  return signedIn(res)
 }
 
 export function logout(): void {
+  // End the session on the server too; signing out works even if that fails.
+  const headers = authHeaders({ 'Content-Type': 'application/json' })
+  if (getStoredApiKey()) void fetch(`${API_BASE}/logout`, { method: 'POST', headers }).catch(() => undefined)
   setStoredApiKey(null)
   setActiveOrganization(null)
+}
+
+// ---- Security keys (FIDO2/WebAuthn) ----
+// Mirrors internal/controllers/api/webauthn.go.
+
+export interface SecurityKey {
+  id: number
+  name: string
+  aaguid: string
+  transports: string
+  backup_eligible: boolean
+  created_date: string
+  last_used_date: string
+}
+
+export interface SecurityKeyOverview {
+  /** The server has a webauthn configuration: keys can be registered. */
+  configured: boolean
+  rp_id: string
+  /** The policy demands a key of this account: the last one cannot be deleted. */
+  required: boolean
+  credentials: SecurityKey[]
+}
+
+export interface OrganizationSecurity {
+  require_fido2: boolean
+  api_keys_disabled: boolean
+  webauthn_configured: boolean
+}
+
+export const securityKeysApi = {
+  list: () => api.get<SecurityKeyOverview>('/webauthn/credentials'),
+  /** Runs the whole registration: challenge, security key, verification. */
+  register: async (name: string) => {
+    const begin = await api.post<{ registration_token: string; options: WebAuthnOptions }>('/webauthn/register/begin')
+    const credential = await createCredential(begin.options)
+    return api.post<SecurityKey>('/webauthn/register/finish', {
+      registration_token: begin.registration_token,
+      name,
+      credential,
+    })
+  },
+  rename: (id: number, name: string) => api.put<SecurityKey>(`/webauthn/credentials/${id}`, { name }),
+  remove: (id: number) => api.delete<ApiMessage>(`/webauthn/credentials/${id}`),
+  /** Removes every key of another user and ends their sessions (Org Admin, Super Admin). */
+  resetUser: (userId: number) => api.delete<ApiMessage>(`/users/${userId}/webauthn`),
+  policy: () => api.get<OrganizationSecurity>('/organizations/me/security'),
+  setPolicy: (p: { require_fido2: boolean; api_keys_disabled: boolean }) =>
+    api.put<OrganizationSecurity>('/organizations/me/security', p),
 }
 
 // ---- Organizations ----

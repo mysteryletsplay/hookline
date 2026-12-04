@@ -76,6 +76,20 @@ const groups: { title: string; note?: string; rows: [string, string, string][] }
       ['POST', '/reset', 'Replace the caller’s API key'],
     ],
   },
+  {
+    title: 'Sign-in and security keys',
+    note: 'HookLine only.',
+    rows: [
+      ['POST', '/login', 'Username and password. 200 with token and api_key, or 202 with login_token and webauthn when a security key is needed'],
+      ['POST', '/login/webauthn', 'Second step: {login_token, credential} (and name when registering). Answers like a completed /login'],
+      ['POST', '/logout', 'End the session the request was made with'],
+      ['GET', '/webauthn/credentials', 'The caller’s security keys and whether one is required'],
+      ['PUT, DELETE', '/webauthn/credentials/{id}', 'Rename or delete one of the caller’s keys — session only, not with an API key'],
+      ['POST', '/webauthn/register/begin · /finish', 'Add a key to the caller’s account — session only'],
+      ['DELETE', '/users/{id}/webauthn', 'Remove all security keys of a user and end their sessions (Org Admin: own organization)'],
+      ['GET, PUT', '/organizations/me/security', 'Sign-in policy of the organization: require_fido2, api_keys_disabled (Org Admin and above)'],
+    ],
+  },
 ]
 
 export default function ApiDocs() {
@@ -105,6 +119,14 @@ export default function ApiDocs() {
 Content-Type: application/json
 
 {"username": "…", "password": "…"}`}</CodeBlock>
+          <p>
+            The answer also carries a <Code>token</Code>: a session that is sent the same way as an API key, ends
+            after 12 hours or with <Code>POST /logout</Code>, and is what the dashboard uses. An account that needs a
+            security key gets <Code>202</Code> with a <Code>login_token</Code> and WebAuthn options instead; a browser
+            answers them at <Code>/login/webauthn</Code> within five minutes. A script cannot do that step: it uses
+            the API key, which works without a security key unless the organization has disabled API keys (then{' '}
+            <Code>403</Code>).
+          </p>
           <p>
             An account with a temporary password is answered with <Code>password_change_required: true</Code> and gets
             its key only when the request also carries <Code>new_password</Code>. Requests and responses are JSON;

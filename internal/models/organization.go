@@ -43,6 +43,12 @@ type Organization struct {
 	Slug         string    `json:"slug" gorm:"not null;unique"`
 	CreatedDate  time.Time `json:"created_date"`
 	ModifiedDate time.Time `json:"modified_date"`
+	// RequireFIDO2 makes a security key part of every login of the
+	// organization's users: who has none registers one at the next login.
+	RequireFIDO2 bool `json:"require_fido2" gorm:"column:require_fido2"`
+	// APIKeysDisabled refuses the API keys of the organization's users.
+	// The web interface keeps working: it signs in with a session.
+	APIKeysDisabled bool `json:"api_keys_disabled" gorm:"column:api_keys_disabled"`
 }
 
 // TableName specifies the database table name for gorm.
@@ -135,6 +141,20 @@ func PutOrganization(o *Organization) error {
 	}
 	o.ModifiedDate = time.Now().UTC()
 	return db.Save(o).Error
+}
+
+// SetOrganizationSecurity stores the login policy of an organization.
+func SetOrganizationSecurity(id int64, requireFIDO2, apiKeysDisabled bool) (Organization, error) {
+	o, err := GetOrganization(id)
+	if err != nil {
+		return o, err
+	}
+	o.RequireFIDO2 = requireFIDO2
+	o.APIKeysDisabled = apiKeysDisabled
+	o.ModifiedDate = time.Now().UTC()
+	err = db.Model(&Organization{}).Where("id=?", id).Updates(map[string]interface{}{
+		"require_fido2": requireFIDO2, "api_keys_disabled": apiKeysDisabled, "modified_date": o.ModifiedDate}).Error
+	return o, err
 }
 
 // DeleteOrganization removes an organization together with everything it

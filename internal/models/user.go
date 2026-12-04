@@ -29,6 +29,9 @@ type User struct {
 	PasswordChangeRequired bool         `json:"password_change_required"`
 	AccountLocked          bool         `json:"account_locked"`
 	LastLogin              time.Time    `json:"last_login"`
+	// SecurityKeys is the number of registered WebAuthn credentials. It is
+	// filled in by the API where it is shown, not by every query.
+	SecurityKeys int `json:"security_keys" gorm:"-"`
 }
 
 // GetUser returns the user that the given id corresponds to. If no user is found, an
@@ -150,6 +153,13 @@ func DeleteUser(id int64) error {
 	}
 	// The campaigns, groups, templates, landing pages and sending profiles
 	// this user created belong to their organization and stay with it.
+	// The login of the user goes with them.
+	if _, err = DeleteWebAuthnCredentials(id); err != nil {
+		return err
+	}
+	if err = DeleteUserSessions(id); err != nil {
+		return err
+	}
 	// Finally, delete the user
 	err = db.Where("id=?", id).Delete(&User{}).Error
 	return err

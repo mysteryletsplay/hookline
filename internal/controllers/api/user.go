@@ -99,8 +99,13 @@ func (as *Server) Users(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 			return
 		}
+		keys, err := models.WebAuthnCredentialCounts()
+		if err != nil {
+			log.Error(err)
+		}
 		for i := range us {
 			us[i] = forViewer(us[i], currentUser)
+			us[i].SecurityKeys = keys[us[i].Id]
 		}
 		JSONResponse(w, us, http.StatusOK)
 		return
@@ -226,6 +231,7 @@ func (as *Server) User(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case "GET":
+		existingUser.SecurityKeys, _ = models.CountWebAuthnCredentials(existingUser.Id)
 		JSONResponse(w, forViewer(existingUser, currentUser), http.StatusOK)
 	case "DELETE":
 		err = models.DeleteUser(id)
@@ -357,6 +363,13 @@ func (as *Server) User(w http.ResponseWriter, r *http.Request) {
 			changes["password_change_required"] = existingUser.PasswordChangeRequired
 		}
 		if ur.Password != "" {
+			// A password set by somebody else ends the sessions of the
+			// account: that is what an administrator does after a leak.
+			if existingUser.Id != currentUser.Id {
+				if err := models.DeleteUserSessions(existingUser.Id); err != nil {
+					log.Error(err)
+				}
+			}
 			recordIn(r, existingUser.OrganizationId, audit.EventPasswordChanged, userTarget(existingUser), nil)
 		}
 		if len(changes) > 0 {
