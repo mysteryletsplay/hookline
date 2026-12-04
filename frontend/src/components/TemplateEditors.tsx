@@ -4,6 +4,8 @@ import { errorMessage } from '../lib/useLoad'
 import { escapeHtml } from '../lib/format'
 import { Alert, Button, Checkbox, Dialog, Field, inputClass } from './ui'
 import HtmlPreview from './HtmlPreview'
+import { TagInput } from './tags'
+import { useTags } from '../lib/tags'
 
 // Placeholders the server fills in per recipient when it sends an email or
 // serves a landing page.
@@ -201,6 +203,8 @@ export function TemplateEditor({
   const [html, setHtml] = useState(start ? start.html : EMAIL_STARTER)
   const [text, setText] = useState(start?.text ?? '')
   const [pane, setPane] = useState<'html' | 'text'>('html')
+  const [tags, setTags] = useState<string[]>(template?.tags ?? [])
+  const { tags: knownTags } = useTags()
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -231,6 +235,7 @@ export function TemplateEditor({
       html,
       text,
       attachments: template?.attachments ?? [],
+      tags,
     }
     try {
       if (template) await templatesApi.update({ ...body, id: template.id })
@@ -262,6 +267,9 @@ export function TemplateEditor({
             hint="Optional, e.g. HR Service <hr-service@example.com>. Empty: the sending profile's address."
           >
             <input className={inputClass} value={envelopeSender} onChange={(e) => setEnvelopeSender(e.target.value)} />
+          </Field>
+          <Field label="Tags" hint="Optional labels to find and filter this email, e.g. a language or a department.">
+            <TagInput value={tags} onChange={setTags} suggestions={knownTags} />
           </Field>
           <div>
             <PaneTabs
@@ -320,6 +328,8 @@ export function PageEditor({
   const [awareness, setAwareness] = useState(start?.awareness_enabled ?? false)
   const [awarenessHtml, setAwarenessHtml] = useState(start?.awareness_html ?? '')
   const [pane, setPane] = useState<'page' | 'awareness'>('page')
+  const [tags, setTags] = useState<string[]>(page?.tags ?? [])
+  const { tags: knownTags } = useTags()
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -343,6 +353,7 @@ export function PageEditor({
       redirect_url: redirect.trim(),
       awareness_enabled: awareness,
       awareness_html: awarenessHtml,
+      tags,
     }
     try {
       if (page) await pagesApi.update({ ...body, id: page.id })
@@ -365,6 +376,9 @@ export function PageEditor({
         <>
           <Field label="Page name">
             <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+          </Field>
+          <Field label="Tags" hint="Optional labels to find and filter this page.">
+            <TagInput value={tags} onChange={setTags} suggestions={knownTags} />
           </Field>
           <div>
             <PaneTabs

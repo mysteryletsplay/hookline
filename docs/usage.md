@@ -189,6 +189,80 @@ then on it behaves like any template you wrote yourself.
 - Export to PDF and Excel
 - Timeline view
 
+### NIST Phish Scale
+
+A click rate only means something next to the difficulty of the email.
+The [NIST Phish Scale](https://www.nist.gov/itl/applied-cybersecurity/phish-scale)
+rates that difficulty from two inputs:
+
+- **Cues**: how many signs the email contains that could give it away
+  (errors, technical indicators, visual presentation, language and
+  content, common tactics). 1–8 cues are "few", 9–14 "some", 15 or more
+  "many".
+- **Premise alignment**: how well the story fits the recipients' work and
+  expectations: high, medium or low.
+
+| Cues | High | Medium | Low |
+|------|------|--------|-----|
+| few  | very difficult | very difficult | moderately difficult |
+| some | very difficult | moderately difficult | moderately to least difficult |
+| many | moderately difficult | moderately difficult | least difficult |
+
+Rate a campaign with **Rate this campaign** on its page (Org Admins and
+users; auditors see the rating). The dashboard shows **Trend across
+campaigns**: every campaign of the organization that has sent emails,
+oldest first, with its difficulty and its click, submit and report rates
+as a share of the emails sent. The PDF and Excel exports of a campaign
+contain its rating and this trend. The rating holds no personal data and
+stays when a campaign is anonymized; it is deleted with the campaign.
+
+## Tags
+
+Emails, landing pages, sending profiles, recipient groups and campaigns
+can carry up to 20 tags of up to 64 characters each. Tags belong to an
+organization and are never visible in another one. Their names are unique
+without regard to case: "Finance" and "finance" are the same tag.
+
+- Type tags into the **Tags** field of an editor; unknown ones are
+  created. A campaign's tags are edited on its page.
+- Every list has a tag filter. With several tags selected, an entry is
+  shown if it carries at least one of them. The API takes `?tag=name` (repeatable) on the list
+  endpoints.
+- **Settings → Tags** renames a tag, sets its colour, shows how often it
+  is used and deletes it. Deleting a tag removes it from all objects; the
+  objects stay.
+- An API request that leaves out `tags` keeps the tags of the object; an
+  empty list removes them.
+
+## Content packs
+
+A content pack is a JSON file with email templates and landing pages. It
+moves content between organizations and between HookLine instances, e.g.
+from an online staging system to the offline one.
+
+- **Export**: under *Emails* and *Landing pages*, export everything or
+  tick entries and export the selection. A built-in library entry is
+  exported from its preview dialog and produces the email and, if it has
+  one, its landing page. Auditors may export.
+- **Import**: *Import content pack* adds the entries to the current
+  organization. Nothing is overwritten: an entry whose name is taken is
+  imported as "Name (2)", "Name (3)" and so on, and the result lists
+  every rename. An entry that fails validation is skipped and reported;
+  the rest is imported.
+- A pack carries names, subjects, bodies, envelope senders, attachments,
+  page settings and tags, but no ids, owners, recipients, sending
+  profiles or results. Tags are created in the importing organization
+  where they do not exist.
+- Limits: 32 MB per file, 200 templates and 200 pages per pack.
+- The format (`format_version` "1") matches the content packs of
+  Gophish-NG, so packs can be exchanged with it.
+- With the audit log enabled, exports and imports are recorded
+  (`content_pack_exported`, `content_pack_imported`).
+
+A pack is as sensitive as the templates in it. Only import packs from a
+source you trust: a landing page is HTML that is later served to your
+recipients.
+
 ## Awareness module
 
 Configure per template: the "You were phished" landing page, red-flag explanations,

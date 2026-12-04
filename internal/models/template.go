@@ -21,6 +21,9 @@ type Template struct {
 	HTML           string       `json:"html" gorm:"column:html"`
 	ModifiedDate   time.Time    `json:"modified_date"`
 	Attachments    []Attachment `json:"attachments" gorm:"-"`
+	// Tags are the names of the organization's tags on this object. nil in
+	// a request leaves them as they are.
+	Tags []string `json:"tags" gorm:"-"`
 }
 
 // ErrTemplateNameNotSpecified is thrown when a template name is not specified
@@ -31,6 +34,9 @@ var ErrTemplateMissingParameter = errors.New("Need to specify at least plaintext
 
 // Validate checks the given template to make sure values are appropriate and complete
 func (t *Template) Validate() error {
+	if err := validateTagNames(normalizeTagNames(t.Tags)); err != nil {
+		return err
+	}
 	switch {
 	case t.Name == "":
 		return ErrTemplateNameNotSpecified
@@ -76,6 +82,10 @@ func GetTemplates(oid int64) ([]Template, error) {
 			return ts, err
 		}
 	}
+	tags, _ := tagsByObject(TaggableTemplate, oid)
+	for i := range ts {
+		ts[i].Tags = tagsOrEmpty(tags, ts[i].Id)
+	}
 	return ts, err
 }
 
@@ -87,6 +97,7 @@ func GetTemplate(id int64, oid int64) (Template, error) {
 		log.Error(err)
 		return t, err
 	}
+	loadTags(&t.Tags, TaggableTemplate, t.Id, oid)
 
 	// Get Attachments
 	err = db.Where("template_id=?", t.Id).Find(&t.Attachments).Error
@@ -145,7 +156,7 @@ func PostTemplate(t *Template) error {
 			return err
 		}
 	}
-	return nil
+	return saveTags(&t.Tags, TaggableTemplate, t.Id, t.OrganizationId)
 }
 
 // PutTemplate edits an existing template in the database.
@@ -178,7 +189,7 @@ func PutTemplate(t *Template) error {
 		log.Error(err)
 		return err
 	}
-	return nil
+	return saveTags(&t.Tags, TaggableTemplate, t.Id, t.OrganizationId)
 }
 
 // DeleteTemplate deletes an existing template in the database.
@@ -197,5 +208,5 @@ func DeleteTemplate(id int64, oid int64) error {
 		log.Error(err)
 		return err
 	}
-	return nil
+	return deleteTagsFor(TaggableTemplate, id)
 }

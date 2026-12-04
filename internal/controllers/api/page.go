@@ -21,6 +21,7 @@ func (as *Server) Pages(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			log.Error(err)
 		}
+		ps = filterByTag(r, models.TaggablePage, ps, func(p models.Page) int64 { return p.Id })
 		JSONResponse(w, ps, http.StatusOK)
 	//POST: Create a new page and return it as JSON
 	case "POST":
@@ -43,7 +44,7 @@ func (as *Server) Pages(w http.ResponseWriter, r *http.Request) {
 		p.OrganizationId = ctx.Get(r, "organization_id").(int64)
 		err = models.PostPage(&p)
 		if err != nil {
-			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
+			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, saveErrorStatus(err, http.StatusInternalServerError))
 			return
 		}
 		JSONResponse(w, p, http.StatusCreated)

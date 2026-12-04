@@ -5,10 +5,12 @@ import {
   imapApi,
   imapOAuthRedirectUri,
   smtpApi,
+  tagsApi,
   usersApi,
   webhooksApi,
   type ImapSettings,
   type SendingProfile,
+  type Tag,
   type Webhook,
 } from '../lib/api'
 import { useAuth } from '../context/useAuth'
@@ -28,8 +30,10 @@ import {
   inputClass,
 } from '../components/ui'
 import { formatDate } from '../lib/format'
+import { TagChips, TagFilter, TagInput } from '../components/tags'
+import { filterByTags, useTags } from '../lib/tags'
 
-type TabId = 'sending' | 'mailbox' | 'webhooks' | 'account'
+type TabId = 'sending' | 'mailbox' | 'tags' | 'webhooks' | 'account'
 
 export default function Settings() {
   const { isSuperAdmin, canEdit } = useAuth()
@@ -38,6 +42,7 @@ export default function Settings() {
     { id: 'sending', label: 'Sending profiles' },
     // The mailbox form only saves and tests, so a read-only account has no use for it.
     ...(canEdit ? [{ id: 'mailbox' as const, label: 'Reporting mailbox' }] : []),
+    { id: 'tags', label: 'Tags' },
     // Webhooks receive the events of every organization.
     ...(isSuperAdmin ? [{ id: 'webhooks' as const, label: 'Webhooks' }] : []),
     { id: 'account', label: 'Account' },
@@ -51,6 +56,7 @@ export default function Settings() {
       <Tabs tabs={tabs} value={tab} onChange={(id) => setParams({ tab: id })} />
       {tab === 'sending' && <SendingProfiles />}
       {tab === 'mailbox' && canEdit && <ReportingMailbox />}
+      {tab === 'tags' && <TagSettings />}
       {tab === 'webhooks' && isSuperAdmin && <Webhooks />}
       {tab === 'account' && <Account />}
     </div>
@@ -73,6 +79,8 @@ function SendingProfiles() {
   const { canEdit } = useAuth()
   const [editing, setEditing] = useState<SendingProfile | 'new' | null>(null)
   const [deleting, setDeleting] = useState<SendingProfile | null>(null)
+  const { tags } = useTags()
+  const [tagFilter, setTagFilter] = useState<string[]>([])
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -104,6 +112,8 @@ function SendingProfiles() {
           action={canEdit && <Button onClick={() => setEditing('new')}>Add sending profile</Button>}
         />
       ) : (
+        <>
+        <TagFilter items={profiles} value={tagFilter} onChange={setTagFilter} />
         <Table>
           <thead>
             <tr>
@@ -115,9 +125,12 @@ function SendingProfiles() {
             </tr>
           </thead>
           <tbody>
-            {profiles.map((p) => (
+            {filterByTags(profiles, tagFilter).map((p) => (
               <tr key={p.id}>
-                <td className="font-medium text-slate-100">{p.name}</td>
+                <td className="font-medium text-slate-100">
+                  <span className="mr-2">{p.name}</span>
+                  <TagChips names={p.tags} tags={tags} />
+                </td>
                 <td className="text-slate-300">{p.from_address}</td>
                 <td className="font-mono text-xs text-slate-400">{p.host}</td>
                 <td className="text-slate-400">{formatDate(p.modified_date)}</td>
@@ -144,6 +157,7 @@ function SendingProfiles() {
             ))}
           </tbody>
         </Table>
+        </>
       )}
       {editing && (
         <SendingProfileDialog
@@ -194,7 +208,9 @@ function SendingProfileDialog({
     headers: profile?.headers ?? [],
     send_rate: profile?.send_rate ?? 0,
     cc: profile?.cc ?? '',
+    tags: profile?.tags ?? [],
   })
+  const { tags: knownTags } = useTags()
   const [testTo, setTestTo] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -305,6 +321,9 @@ function SendingProfileDialog({
             <input className={inputClass} value={form.cc} onChange={(e) => set('cc', e.target.value)} />
           </Field>
         </div>
+        <Field label="Tags">
+          <TagInput value={form.tags ?? []} onChange={(v) => set('tags', v)} suggestions={knownTags} />
+        </Field>
         <Checkbox
           label="Ignore certificate errors"
           hint="Only for test servers with a self-signed certificate."
@@ -619,6 +638,171 @@ function ReportingMailbox() {
         </Button>
       </div>
     </form>
+  )
+}
+
+// ---- Tags ----
+
+function TagSettings() {
+  const { canEdit } = useAuth()
+  const { data: tags, error, loading, reload } = useLoad(tagsApi.list, [] as Tag[])
+  const [editing, setEditing] = useState<Tag | 'new' | null>(null)
+  const [deleting, setDeleting] = useState<Tag | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function handleDelete() {
+    if (!deleting) return
+    setBusy(true)
+    setDeleteError(null)
+    try {
+      await tagsApi.remove(deleting.id)
+      setDeleting(null)
+      reload()
+    } catch (err) {
+      setDeleteError(errorMessage(err, 'Could not delete the tag'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <SectionIntro action={canEdit && <Button onClick={() => setEditing('new')}>Add tag</Button>}>
+        Tags label the emails, landing pages, sending profiles, recipient groups and campaigns of this organization.
+        A tag is created when you first use it; here you rename, color or delete it.
+      </SectionIntro>
+      {error && <Alert>{error}</Alert>}
+      {!loading && tags.length === 0 && !error ? (
+        <EmptyState
+          title="No tags yet"
+          text="Type a tag into the Tags field of an email, landing page, group, sending profile or campaign, and it shows up here."
+          action={canEdit && <Button onClick={() => setEditing('new')}>Add tag</Button>}
+        />
+      ) : (
+        <Table>
+          <thead>
+            <tr>
+              <th>Tag</th>
+              <th>Used on</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {tags.map((t) => (
+              <tr key={t.id}>
+                <td>
+                  <TagChips names={[t.name]} tags={tags} />
+                </td>
+                <td className="text-slate-400">
+                  {t.count} {t.count === 1 ? 'object' : 'objects'}
+                </td>
+                <td className="text-right whitespace-nowrap">
+                  {canEdit && (
+                    <>
+                      <Button variant="ghost" size="sm" onClick={() => setEditing(t)}>
+                        Edit
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setDeleteError(null)
+                          setDeleting(t)
+                        }}
+                      >
+                        Delete
+                      </Button>
+                    </>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+      {editing && (
+        <TagDialog
+          tag={editing === 'new' ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null)
+            reload()
+          }}
+        />
+      )}
+      {deleting && (
+        <ConfirmDialog
+          title="Delete tag"
+          text={
+            <>
+              Delete the tag <strong className="text-slate-100">{deleting.name}</strong>? It is removed from{' '}
+              {deleting.count} {deleting.count === 1 ? 'object' : 'objects'}; the objects themselves stay.
+            </>
+          }
+          confirmLabel="Delete"
+          busy={busy}
+          error={deleteError}
+          onConfirm={handleDelete}
+          onClose={() => setDeleting(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+function TagDialog({ tag, onClose, onSaved }: { tag: Tag | null; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(tag?.name ?? '')
+  const [color, setColor] = useState(tag?.color ?? '')
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (!name.trim()) {
+      setError('Enter a name for the tag.')
+      return
+    }
+    setSaving(true)
+    setError(null)
+    try {
+      if (tag) await tagsApi.update({ id: tag.id, name: name.trim(), color })
+      else await tagsApi.create({ name: name.trim(), color })
+      onSaved()
+    } catch (err) {
+      setError(errorMessage(err, 'Could not save the tag'))
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog title={tag ? `Edit ${tag.name}` : 'Add tag'} size="sm" onClose={onClose}>
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <Field label="Name" hint={tag ? 'Renaming changes it on every object that carries it.' : undefined}>
+          <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} maxLength={64} autoFocus />
+        </Field>
+        <Checkbox label="Give it a color" checked={color !== ''} onChange={(on) => setColor(on ? '#ee6a22' : '')} />
+        {color !== '' && (
+          <Field label="Color">
+            <input
+              type="color"
+              className="h-9 w-16 cursor-pointer rounded border border-slate-700 bg-slate-950"
+              value={color}
+              onChange={(e) => setColor(e.target.value)}
+            />
+          </Field>
+        )}
+        {error && <Alert>{error}</Alert>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? 'Saving…' : 'Save tag'}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   )
 }
 

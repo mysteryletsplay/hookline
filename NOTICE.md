@@ -79,5 +79,14 @@ Ported parts (this list grows with each upgrade phase):
   reports outside of campaigns. HookLine stores secret and tokens with
   `internal/crypto` only, keeps the sign-in state on the server and has no
   custom provider.
+- Tags (`tags`, `taggables`). Gophish-NG scopes them to a team or a user,
+  HookLine to the organization; names are unique without regard to case.
+- Content packs: export and import of templates and pages in the
+  Gophish-NG format. HookLine adds the export of built-in library entries,
+  limits on size and item count, and numbers imported names that are
+  taken.
+- NIST Phish Scale (`phish_scale`, `phish_scale_cues`): cue catalogue and
+  rating per campaign. The trend across an organization's campaigns and
+  its place in the PDF and Excel reports are HookLine's.
 - CI layout: separate `gofmt`, `golangci-lint` and `govulncheck` jobs, and
   the `errcheck` exclusions in `.golangci.yml`.

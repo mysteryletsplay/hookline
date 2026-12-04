@@ -1,6 +1,8 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { groupsApi, type Group, type Target } from '../lib/api'
 import { errorMessage, useLoad } from '../lib/useLoad'
+import { TagChips, TagFilter, TagInput } from '../components/tags'
+import { filterByTags, useTags } from '../lib/tags'
 import {
   Alert,
   Button,
@@ -64,6 +66,9 @@ export default function Recipients() {
   const { canEdit } = useAuth()
   const [editing, setEditing] = useState<Group | 'new' | null>(null)
   const [deleting, setDeleting] = useState<Group | null>(null)
+  const { tags } = useTags()
+  const [tagFilter, setTagFilter] = useState<string[]>([])
+  const shown = filterByTags(groups, tagFilter)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -98,6 +103,8 @@ export default function Recipients() {
           action={canEdit && <Button onClick={() => setEditing('new')}>New group</Button>}
         />
       ) : (
+        <>
+        <TagFilter items={groups} value={tagFilter} onChange={setTagFilter} />
         <Table>
           <thead>
             <tr>
@@ -115,12 +122,13 @@ export default function Recipients() {
                 </td>
               </tr>
             )}
-            {groups.map((g) => (
+            {shown.map((g) => (
               <tr key={g.id}>
                 <td>
-                  <button className="font-medium text-slate-100 hover:text-indigo-400" onClick={() => setEditing(g)}>
+                  <button className="mr-2 font-medium text-slate-100 hover:text-indigo-400" onClick={() => setEditing(g)}>
                     {g.name}
                   </button>
+                  <TagChips names={g.tags} tags={tags} />
                 </td>
                 <td className="font-mono text-slate-300">{g.targets?.length ?? 0}</td>
                 <td className="text-slate-400">{formatDate(g.modified_date)}</td>
@@ -145,6 +153,7 @@ export default function Recipients() {
             ))}
           </tbody>
         </Table>
+        </>
       )}
 
       {editing && (
@@ -182,6 +191,8 @@ const emptyTarget: Target = { first_name: '', last_name: '', email: '', position
 function GroupDialog({ group, onClose, onSaved }: { group: Group | null; onClose: () => void; onSaved: () => void }) {
   const { canEdit } = useAuth()
   const [name, setName] = useState(group?.name ?? '')
+  const [tags, setTags] = useState<string[]>(group?.tags ?? [])
+  const { tags: knownTags } = useTags()
   const [targets, setTargets] = useState<Target[]>(group?.targets ?? [])
   const [draft, setDraft] = useState<Target>(emptyTarget)
   const [paste, setPaste] = useState('')
@@ -243,9 +254,9 @@ function GroupDialog({ group, onClose, onSaved }: { group: Group | null; onClose
     setError(null)
     try {
       if (group) {
-        await groupsApi.update({ id: group.id, name: name.trim(), targets })
+        await groupsApi.update({ id: group.id, name: name.trim(), targets, tags })
       } else {
-        await groupsApi.create({ name: name.trim(), targets })
+        await groupsApi.create({ name: name.trim(), targets, tags })
       }
       onSaved()
     } catch (err) {
@@ -266,6 +277,9 @@ function GroupDialog({ group, onClose, onSaved }: { group: Group | null; onClose
         <fieldset disabled={!canEdit} className="min-w-0 space-y-5">
         <Field label="Group name">
           <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+        </Field>
+        <Field label="Tags">
+          <TagInput value={tags} onChange={setTags} suggestions={knownTags} disabled={!canEdit} />
         </Field>
 
         <div>

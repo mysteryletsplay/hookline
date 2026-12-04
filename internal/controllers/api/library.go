@@ -119,14 +119,8 @@ func (as *Server) LibraryImport(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 			return
 		}
-		t := models.Template{
-			UserId:         uid,
-			OrganizationId: oid,
-			Name:           templateName,
-			Subject:        tpl.Subject,
-			Text:           tpl.EmailText,
-			HTML:           tpl.EmailHTML,
-		}
+		t := libraryEmail(tpl)
+		t.UserId, t.OrganizationId, t.Name = uid, oid, templateName
 		if err := models.PostTemplate(&t); err != nil {
 			log.Error(err)
 			JSONResponse(w, models.Response{Success: false, Message: "Error creating template: " + err.Error()}, http.StatusInternalServerError)
@@ -141,22 +135,8 @@ func (as *Server) LibraryImport(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 			return
 		}
-		p := models.Page{
-			UserId:             uid,
-			OrganizationId:     oid,
-			Name:               pageName,
-			HTML:               tpl.LandingPageHTML,
-			CaptureCredentials: tpl.CaptureCredentials,
-			CapturePasswords:   tpl.CapturePasswords,
-			RedirectURL:        tpl.RedirectURL,
-			// The awareness module: show the target a "you were phished"
-			// reveal (with this entry's red flags and a short self-check
-			// quiz) once they click/submit, instead of the normal
-			// redirect. Enabled by default on import; the operator can
-			// turn it off or edit the page like any other.
-			AwarenessEnabled: true,
-			AwarenessHTML:    tpl.RenderAwarenessHTML(),
-		}
+		p := libraryPage(tpl)
+		p.UserId, p.OrganizationId, p.Name = uid, oid, pageName
 		if err := models.PostPage(&p); err != nil {
 			log.Error(err)
 			JSONResponse(w, models.Response{Success: false, Message: "Error creating landing page: " + err.Error()}, http.StatusInternalServerError)
@@ -166,18 +146,13 @@ func (as *Server) LibraryImport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if wantEmail && tpl.FollowUpEmailHTML != "" {
-		followUpName, err := uniqueTemplateName(tpl.Name+" - Awareness Follow-up", oid)
+		followUpName, err := uniqueTemplateName(libraryFollowUp(tpl).Name, oid)
 		if err != nil {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 			return
 		}
-		f := models.Template{
-			UserId:         uid,
-			OrganizationId: oid,
-			Name:           followUpName,
-			Subject:        "Sicherheitshinweis zu Ihrer letzten E-Mail",
-			HTML:           tpl.FollowUpEmailHTML,
-		}
+		f := libraryFollowUp(tpl)
+		f.UserId, f.OrganizationId, f.Name = uid, oid, followUpName
 		if err := models.PostTemplate(&f); err != nil {
 			log.Error(err)
 			JSONResponse(w, models.Response{Success: false, Message: "Error creating follow-up template: " + err.Error()}, http.StatusInternalServerError)
@@ -188,6 +163,44 @@ func (as *Server) LibraryImport(w http.ResponseWriter, r *http.Request) {
 
 	resp.Message = "Imported successfully"
 	JSONResponse(w, resp, http.StatusCreated)
+}
+
+// libraryEmail, libraryPage and libraryFollowUp turn a library entry into
+// the template and page an import creates, without an owner. The import
+// and the content pack export share them, so that an exported library
+// entry is exactly what importing it would have produced.
+func libraryEmail(tpl library.Template) models.Template {
+	return models.Template{
+		Name:    tpl.Name,
+		Subject: tpl.Subject,
+		Text:    tpl.EmailText,
+		HTML:    tpl.EmailHTML,
+	}
+}
+
+func libraryPage(tpl library.Template) models.Page {
+	return models.Page{
+		Name:               tpl.Name,
+		HTML:               tpl.LandingPageHTML,
+		CaptureCredentials: tpl.CaptureCredentials,
+		CapturePasswords:   tpl.CapturePasswords,
+		RedirectURL:        tpl.RedirectURL,
+		// The awareness module: show the target a "you were phished"
+		// reveal (with this entry's red flags and a short self-check
+		// quiz) once they click/submit, instead of the normal
+		// redirect. Enabled by default on import; the operator can
+		// turn it off or edit the page like any other.
+		AwarenessEnabled: true,
+		AwarenessHTML:    tpl.RenderAwarenessHTML(),
+	}
+}
+
+func libraryFollowUp(tpl library.Template) models.Template {
+	return models.Template{
+		Name:    tpl.Name + " - Awareness Follow-up",
+		Subject: "Sicherheitshinweis zu Ihrer letzten E-Mail",
+		HTML:    tpl.FollowUpEmailHTML,
+	}
 }
 
 // uniqueTemplateName returns base, or base suffixed with " (2)", " (3)",

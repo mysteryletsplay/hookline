@@ -21,6 +21,7 @@ func (as *Server) Templates(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			log.Error(err)
 		}
+		ts = filterByTag(r, models.TaggableTemplate, ts, func(t models.Template) int64 { return t.Id })
 		JSONResponse(w, ts, http.StatusOK)
 	//POST: Create a new template and return it as JSON
 	case "POST":
@@ -46,6 +47,10 @@ func (as *Server) Templates(w http.ResponseWriter, r *http.Request) {
 		}
 		if err == models.ErrTemplateMissingParameter {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusBadRequest)
+			return
+		}
+		if status := saveErrorStatus(err, 0); err != nil && status != 0 {
+			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, status)
 			return
 		}
 		if err != nil {

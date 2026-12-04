@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { libraryApi, templatesApi, type EmailTemplate, type LibraryImportResult, type LibraryTemplate } from '../lib/api'
+import { contentPacksApi, libraryApi, templatesApi, type EmailTemplate, type LibraryImportResult, type LibraryTemplate } from '../lib/api'
 import { errorMessage, useLoad } from '../lib/useLoad'
 import { escapeHtml } from '../lib/format'
 import { Alert, Badge, Button, Checkbox, Dialog, PageHeader, Tabs } from '../components/ui'
@@ -45,6 +45,7 @@ export default function Emails() {
       {tab === 'own' && (
         <OwnList
           kind="email"
+          pack="templates"
           readOnly={!canEdit}
           items={own.data}
           error={own.error}
@@ -266,6 +267,18 @@ function BuiltinEmailDialog({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <Badge>{entry.category}</Badge>
             <Difficulty level={entry.difficulty} />
+            <Button
+              variant="ghost"
+              size="sm"
+              className="ml-auto"
+              onClick={() =>
+                contentPacksApi
+                  .export({ library: [entry.key] }, `hookline-${entry.key}.json`)
+                  .catch((err) => setError(errorMessage(err, 'Could not export the content pack')))
+              }
+            >
+              Export as content pack
+            </Button>
           </div>
 
           <section>

@@ -50,6 +50,9 @@ type Campaign struct {
 	// campaign that many days after its send-by date (or its launch date
 	// when it has none). 0 means it is only completed by hand.
 	AutoCompleteAfterDays int `json:"auto_complete_after_days"`
+	// Tags are the names of the organization's tags on this object. nil in
+	// a request leaves them as they are.
+	Tags []string `json:"tags" gorm:"-"`
 }
 
 // Anonymized reports whether the personal data of the campaign was removed.
@@ -87,6 +90,7 @@ type CampaignSummary struct {
 	ScrubbedDate          *time.Time    `json:"scrubbed_date"`
 	AutoCompleteAfterDays int           `json:"auto_complete_after_days"`
 	Stats                 CampaignStats `json:"stats" gorm:"-"`
+	Tags                  []string      `json:"tags" gorm:"-"`
 }
 
 // CampaignStats is a struct representing the statistics for a single campaign
@@ -197,6 +201,9 @@ const RecipientParameter = "rid"
 
 // Validate checks to make sure there are no invalid fields in a submitted campaign
 func (c *Campaign) Validate() error {
+	if err := validateTagNames(normalizeTagNames(c.Tags)); err != nil {
+		return err
+	}
 	switch {
 	case c.Name == "":
 		return ErrCampaignNameNotSpecified
@@ -407,6 +414,10 @@ func GetCampaigns(oid int64) ([]Campaign, error) {
 			log.Error(err)
 		}
 	}
+	tags, _ := tagsByObject(TaggableCampaign, oid)
+	for i := range cs {
+		cs[i].Tags = tagsOrEmpty(tags, cs[i].Id)
+	}
 	return cs, err
 }
 
@@ -430,6 +441,10 @@ func GetCampaignSummaries(oid int64) (CampaignSummaries, error) {
 			return overview, err
 		}
 		cs[i].Stats = s
+	}
+	tags, _ := tagsByObject(TaggableCampaign, oid)
+	for i := range cs {
+		cs[i].Tags = tagsOrEmpty(tags, cs[i].Id)
 	}
 	overview.Total = int64(len(cs))
 	overview.Campaigns = cs
@@ -457,6 +472,7 @@ func GetCampaignSummary(id int64, oid int64) (CampaignSummary, error) {
 		return cs, err
 	}
 	cs.Stats = s
+	loadTags(&cs.Tags, TaggableCampaign, cs.Id, oid)
 	return cs, nil
 }
 
@@ -521,6 +537,7 @@ func GetCampaign(id int64, oid int64) (Campaign, error) {
 		return c, err
 	}
 	err = c.getDetails()
+	loadTags(&c.Tags, TaggableCampaign, c.Id, oid)
 	return c, err
 }
 
@@ -733,7 +750,15 @@ func PostCampaign(c *Campaign, uid int64) error {
 			recipientIndex++
 		}
 	}
-	return tx.Commit().Error
+	if err := tx.Commit().Error; err != nil {
+		return err
+	}
+	// The campaign exists and may already be sending: a failure to store
+	// its tags must not report it as not created.
+	if err := saveTags(&c.Tags, TaggableCampaign, c.Id, c.OrganizationId); err != nil {
+		log.Error(err)
+	}
+	return nil
 }
 
 // DeleteCampaign deletes the specified campaign
@@ -754,6 +779,13 @@ func DeleteCampaign(id int64) error {
 	}
 	err = db.Where("campaign_id=?", id).Delete(&MailLog{}).Error
 	if err != nil {
+		log.Error(err)
+		return err
+	}
+	if err = deleteTagsFor(TaggableCampaign, id); err != nil {
+		return err
+	}
+	if err = deletePhishScaleFor(id); err != nil {
 		log.Error(err)
 		return err
 	}

@@ -26,6 +26,9 @@ type Page struct {
 	AwarenessEnabled bool      `json:"awareness_enabled" gorm:"column:awareness_enabled"`
 	AwarenessHTML    string    `json:"awareness_html" gorm:"column:awareness_html"`
 	ModifiedDate     time.Time `json:"modified_date"`
+	// Tags are the names of the organization's tags on this object. nil in
+	// a request leaves them as they are.
+	Tags []string `json:"tags" gorm:"-"`
 }
 
 // ErrPageNameNotSpecified is thrown if the name of the landing page is blank.
@@ -78,6 +81,9 @@ func (p *Page) parseHTML() error {
 
 // Validate ensures that a page contains the appropriate details
 func (p *Page) Validate() error {
+	if err := validateTagNames(normalizeTagNames(p.Tags)); err != nil {
+		return err
+	}
 	if p.Name == "" {
 		return ErrPageNameNotSpecified
 	}
@@ -108,6 +114,10 @@ func GetPages(oid int64) ([]Page, error) {
 		log.Error(err)
 		return ps, err
 	}
+	tags, _ := tagsByObject(TaggablePage, oid)
+	for i := range ps {
+		ps[i].Tags = tagsOrEmpty(tags, ps[i].Id)
+	}
 	return ps, err
 }
 
@@ -117,7 +127,9 @@ func GetPage(id int64, oid int64) (Page, error) {
 	err := db.Where("organization_id=? and id=?", oid, id).First(&p).Error
 	if err != nil {
 		log.Error(err)
+		return p, err
 	}
+	loadTags(&p.Tags, TaggablePage, p.Id, oid)
 	return p, err
 }
 
@@ -158,8 +170,9 @@ func PostPage(p *Page) error {
 	err = nameConflict(db.Save(p).Error)
 	if err != nil {
 		log.Error(err)
+		return err
 	}
-	return err
+	return saveTags(&p.Tags, TaggablePage, p.Id, p.OrganizationId)
 }
 
 // PutPage edits an existing Page in the database.
@@ -175,8 +188,9 @@ func PutPage(p *Page) error {
 	err = nameConflict(db.Where("id=?", p.Id).Save(p).Error)
 	if err != nil {
 		log.Error(err)
+		return err
 	}
-	return err
+	return saveTags(&p.Tags, TaggablePage, p.Id, p.OrganizationId)
 }
 
 // DeletePage deletes an existing page in the database.
@@ -185,6 +199,7 @@ func DeletePage(id int64, oid int64) error {
 	err := db.Where("organization_id=?", oid).Delete(Page{Id: id}).Error
 	if err != nil {
 		log.Error(err)
+		return err
 	}
-	return err
+	return deleteTagsFor(TaggablePage, id)
 }

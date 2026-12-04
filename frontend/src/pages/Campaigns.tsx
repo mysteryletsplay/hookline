@@ -28,6 +28,8 @@ import {
 } from '../components/ui'
 import { formatDate } from '../lib/format'
 import { useAuth } from '../context/useAuth'
+import { TagChips, TagFilter, TagInput } from '../components/tags'
+import { filterByTags, useTags } from '../lib/tags'
 
 function statusTone(status: string) {
   if (status === 'Completed') return 'good' as const
@@ -46,6 +48,9 @@ export default function Campaigns() {
   const [deleting, setDeleting] = useState<CampaignSummary | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const { tags } = useTags()
+  const [tagFilter, setTagFilter] = useState<string[]>([])
+  const shown = filterByTags(data, tagFilter)
   const navigate = useNavigate()
 
   const openCreate = () => setParams({ new: '1' })
@@ -82,6 +87,8 @@ export default function Campaigns() {
           action={canEdit && <Button onClick={openCreate}>New campaign</Button>}
         />
       ) : (
+        <>
+        <TagFilter items={data} value={tagFilter} onChange={setTagFilter} />
         <Table>
           <thead>
             <tr>
@@ -104,12 +111,13 @@ export default function Campaigns() {
                 </td>
               </tr>
             )}
-            {data.map((c) => (
+            {shown.map((c) => (
               <tr key={c.id} className="hover:bg-slate-900/60">
                 <td>
-                  <Link to={`/campaigns/${c.id}`} className="font-medium text-slate-100 hover:text-indigo-400">
+                  <Link to={`/campaigns/${c.id}`} className="mr-2 font-medium text-slate-100 hover:text-indigo-400">
                     {c.name}
                   </Link>
+                  <TagChips names={c.tags} tags={tags} />
                 </td>
                 <td>
                   <Badge tone={statusTone(c.status)}>{c.status}</Badge>
@@ -149,6 +157,7 @@ export default function Campaigns() {
             ))}
           </tbody>
         </Table>
+        </>
       )}
 
       {creating && (
@@ -207,6 +216,8 @@ function NewCampaignDialog({ onClose, onCreated }: { onClose: () => void; onCrea
   const [sendBy, setSendBy] = useState('')
   const [anonymous, setAnonymous] = useState(false)
   const [autoComplete, setAutoComplete] = useState('')
+  const [tags, setTags] = useState<string[]>([])
+  const { tags: knownTags } = useTags()
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -250,6 +261,7 @@ function NewCampaignDialog({ onClose, onCreated }: { onClose: () => void; onCrea
         groups: groupNames.map((g) => ({ name: g })),
         scrub_on_complete: anonymous,
         auto_complete_after_days: Math.max(0, Math.floor(Number(autoComplete) || 0)),
+        tags,
       })
       onCreated(created.id)
     } catch (err) {
@@ -375,6 +387,10 @@ function NewCampaignDialog({ onClose, onCreated }: { onClose: () => void; onCrea
               />
             </Field>
           </div>
+
+          <Field label="Tags" hint="Optional labels, e.g. a quarter or a topic. They can be changed later.">
+            <TagInput value={tags} onChange={setTags} suggestions={knownTags} />
+          </Field>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Field

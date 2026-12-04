@@ -47,6 +47,10 @@ func (s *ModelsSuite) TearDownTest(c *check.C) {
 	allRows().Delete(&Template{})
 	allRows().Delete(&Attachment{})
 	allRows().Delete(&Header{})
+	allRows().Delete(&Tag{})
+	allRows().Delete(&taggable{})
+	allRows().Delete(&PhishScale{})
+	allRows().Delete(&PhishScaleCue{})
 
 	// Reset users table to default state.
 	db.Not("id", 1).Delete(&User{})
@@ -162,6 +166,10 @@ func resetBenchmark(b *testing.B) {
 	allRows().Delete(&Template{})
 	allRows().Delete(&Attachment{})
 	allRows().Delete(&Header{})
+	allRows().Delete(&Tag{})
+	allRows().Delete(&taggable{})
+	allRows().Delete(&PhishScale{})
+	allRows().Delete(&PhishScaleCue{})
 
 	// Reset users table to default state.
 	db.Not("id", 1).Delete(&User{})

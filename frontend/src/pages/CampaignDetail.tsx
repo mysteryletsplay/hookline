@@ -12,6 +12,7 @@ import {
 } from 'recharts'
 import { Donut } from '../components/charts'
 import { ConfirmDialog } from '../components/ui'
+import { CampaignTags, PhishScaleCard } from '../components/PhishScale'
 import { useAuth } from '../context/useAuth'
 import { outcomeSlices, reportedSlices } from '../lib/analytics'
 import {
@@ -237,6 +238,7 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
           <p className="mt-1 text-sm text-slate-400">
             {summary.status} · Launched {new Date(summary.launch_date).toLocaleString()}
           </p>
+          <CampaignTags campaignId={campaignId} initial={summary.tags ?? []} canEdit={canEdit} />
         </div>
         <div className="flex gap-2">
           {canEdit && !completed && (
@@ -362,6 +364,8 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
           </ResponsiveContainer>
         </div>
       </div>
+
+      <PhishScaleCard campaignId={campaignId} canEdit={canEdit} />
 
       {/* Department / position breakdown */}
       {positions && positions.length > 0 && (
