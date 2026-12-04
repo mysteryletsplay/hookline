@@ -19,12 +19,12 @@ var ErrModifyingOnlySuperAdmin = errors.New("Cannot remove the only super admini
 // exactly one Organization (its tenant); see organization.go.
 type User struct {
 	Id                     int64        `json:"id"`
-	Username               string       `json:"username" sql:"not null;unique"`
+	Username               string       `json:"username" gorm:"not null;unique"`
 	Hash                   string       `json:"-"`
-	ApiKey                 string       `json:"api_key" sql:"not null;unique"`
-	Role                   Role         `json:"role" gorm:"association_autoupdate:false;association_autocreate:false"`
+	ApiKey                 string       `json:"api_key" gorm:"not null;unique"`
+	Role                   Role         `json:"role"`
 	RoleID                 int64        `json:"-"`
-	Organization           Organization `json:"organization,omitempty" gorm:"association_autoupdate:false;association_autocreate:false"`
+	Organization           Organization `json:"organization,omitempty"`
 	OrganizationId         int64        `json:"organization_id"`
 	PasswordChangeRequired bool         `json:"password_change_required"`
 	AccountLocked          bool         `json:"account_locked"`
@@ -94,7 +94,7 @@ func EnsureEnoughAdmins() error {
 	if err != nil {
 		return err
 	}
-	var count int
+	var count int64
 	err = db.Model(&User{}).Where("role_id IN (?)", []int64{admin.ID, superAdmin.ID}).Count(&count).Error
 	if err != nil {
 		return err
@@ -115,7 +115,7 @@ func EnsureEnoughSuperAdmins() error {
 	if err != nil {
 		return err
 	}
-	var superAdminCount int
+	var superAdminCount int64
 	err = db.Model(&User{}).Where("role_id=?", role.ID).Count(&superAdminCount).Error
 	if err != nil {
 		return err

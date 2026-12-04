@@ -7,9 +7,8 @@ import (
 	"net"
 	"time"
 
-	log "github.com/hookline/hookline/internal/logger"
-	"github.com/jinzhu/gorm"
 	"github.com/oschwald/maxminddb-golang"
+	"gorm.io/gorm"
 )
 
 type mmCity struct {
@@ -28,12 +27,12 @@ type Result struct {
 	CampaignId   int64     `json:"-"`
 	UserId       int64     `json:"-"`
 	RId          string    `json:"id"`
-	Status       string    `json:"status" sql:"not null"`
+	Status       string    `json:"status" gorm:"not null"`
 	IP           string    `json:"ip"`
 	Latitude     float64   `json:"latitude"`
 	Longitude    float64   `json:"longitude"`
 	SendDate     time.Time `json:"send_date"`
-	Reported     bool      `json:"reported" sql:"not null"`
+	Reported     bool      `json:"reported" gorm:"not null"`
 	ModifiedDate time.Time `json:"modified_date"`
 	BaseRecipient
 }
@@ -155,7 +154,10 @@ func (r *Result) UpdateGeo(addr string) error {
 	// Open a connection to the maxmind db
 	mmdb, err := maxminddb.Open("internal/webui/static/db/geolite2-city.mmdb")
 	if err != nil {
-		log.Fatal(err)
+		// A missing or unreadable location database must not take the
+		// whole server down on the first click; the caller logs the error
+		// and the click itself is still recorded.
+		return err
 	}
 	defer mmdb.Close()
 	ip := net.ParseIP(addr)

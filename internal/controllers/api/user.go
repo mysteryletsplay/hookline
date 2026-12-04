@@ -11,7 +11,7 @@ import (
 	ctx "github.com/hookline/hookline/internal/context"
 	log "github.com/hookline/hookline/internal/logger"
 	"github.com/hookline/hookline/internal/models"
-	"github.com/jinzhu/gorm"
+	"gorm.io/gorm"
 )
 
 // ErrUsernameTaken is thrown when a user attempts to register a username that is taken.

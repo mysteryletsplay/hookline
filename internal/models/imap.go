@@ -120,8 +120,7 @@ func (im *IMAP) decrypt() error {
 // GetIMAP returns the IMAP server owned by the given user.
 func GetIMAP(uid int64) ([]IMAP, error) {
 	im := []IMAP{}
-	count := 0
-	err := db.Where("user_id=?", uid).Find(&im).Count(&count).Error
+	err := db.Where("user_id=?", uid).Find(&im).Error
 
 	if err != nil {
 		log.Error(err)
@@ -164,7 +163,7 @@ func PostIMAP(im *IMAP, uid int64) error {
 		return err
 	}
 	im.Username, im.Password = encUsername, encPassword
-	err = db.Save(im).Error
+	err = db.Create(im).Error
 	im.Username, im.Password = plainUsername, plainPassword
 	if err != nil {
 		log.Error("Unable to save to database: ", err.Error())

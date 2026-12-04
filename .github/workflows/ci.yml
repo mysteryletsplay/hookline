@@ -32,6 +32,61 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+  mysql:
+    name: MySQL upgrade & migrations
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: hookline_test
+          MYSQL_USER: hookline
+          MYSQL_PASSWORD: hookline
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uhookline -phookline"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      HOOKLINE_TEST_MYSQL_DSN: "hookline:hookline@tcp(127.0.0.1:3306)/hookline_test?charset=utf8mb4&parseTime=True&loc=UTC&sql_mode=%27ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION%27"
+    steps:
+      - uses: actions/checkout@v4
+      # The last commit that still used jinzhu/gorm and liamstask/goose.
+      - uses: actions/checkout@v4
+        with:
+          ref: 43dbdbc6c9cd4f47dd20e8d5f29965eefec7d265
+          path: previous
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+      - name: Create a database with the previous release
+        working-directory: previous
+        run: |
+          go build -o hookline-previous ./cmd/hookline
+          cat > config.json <<EOF
+          {
+            "admin_server": {"listen_url": "127.0.0.1:3333", "use_tls": false},
+            "phish_server": {"listen_url": "127.0.0.1:8080", "use_tls": false},
+            "db_name": "mysql",
+            "db_path": "${HOOKLINE_TEST_MYSQL_DSN}",
+            "migrations_prefix": "db/db_"
+          }
+          EOF
+          # The server has no "migrate and exit" mode: let it start, then stop it.
+          timeout 20 ./hookline-previous || [ $? -eq 124 ]
+          mysql -h 127.0.0.1 -uhookline -phookline hookline_test \
+            -e "SELECT COUNT(*) AS migrations FROM goose_db_version; SELECT username FROM users;"
+      - name: Upgrade that database
+        run: go test -count=1 -v -run 'TestMySQL$' ./internal/models
+      - name: Run every migration on an empty database
+        env:
+          HOOKLINE_TEST_MYSQL_RESET: "1"
+        run: go test -count=1 -v -run 'TestMySQL$' ./internal/models
+
   format:
     name: Go formatting (gofmt)
     runs-on: ubuntu-latest
@@ -92,7 +147,7 @@ jobs:
 
   docker:
     name: Build & push images (GHCR)
-    needs: [backend, format, lint, vulncheck, frontend]
+    needs: [backend, mysql, format, lint, vulncheck, frontend]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:

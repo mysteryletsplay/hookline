@@ -8,8 +8,8 @@ import (
 	"github.com/hookline/hookline/internal/crypto"
 	log "github.com/hookline/hookline/internal/logger"
 	"github.com/hookline/hookline/internal/webhook"
-	"github.com/jinzhu/gorm"
 	"github.com/sirupsen/logrus"
+	"gorm.io/gorm"
 )
 
 // Campaign is a struct representing a created campaign
@@ -17,24 +17,25 @@ type Campaign struct {
 	Id             int64     `json:"id"`
 	UserId         int64     `json:"-"`
 	OrganizationId int64     `json:"-" gorm:"column:organization_id"`
-	Name           string    `json:"name" sql:"not null"`
+	Name           string    `json:"name" gorm:"not null"`
 	CreatedDate    time.Time `json:"created_date"`
 	LaunchDate     time.Time `json:"launch_date"`
 	SendByDate     time.Time `json:"send_by_date"`
 	CompletedDate  time.Time `json:"completed_date"`
 	TemplateId     int64     `json:"-"`
-	Template       Template  `json:"template"`
+	Template       Template  `json:"template" gorm:"-"`
 	PageId         int64     `json:"-"`
-	Page           Page      `json:"page"`
+	Page           Page      `json:"page" gorm:"-"`
 	Status         string    `json:"status"`
-	Results        []Result  `json:"results,omitempty"`
-	Groups         []Group   `json:"groups,omitempty"`
-	Events         []Event   `json:"timeline,omitempty"`
+	Results        []Result  `json:"results,omitempty" gorm:"-"`
+	Groups         []Group   `json:"groups,omitempty" gorm:"-"`
+	Events         []Event   `json:"timeline,omitempty" gorm:"-"`
 	SMTPId         int64     `json:"-"`
-	// The sending profile is only ever referenced by a campaign, never
-	// written through it. Without these tags GORM re-saves the whole SMTP
-	// row on every campaign Save().
-	SMTP SMTP   `json:"smtp" gorm:"association_autoupdate:false;association_autocreate:false"`
+	// Template, Page, SMTP, Results, Groups and Events are loaded and
+	// saved by explicit queries; gorm ignores them. A campaign only
+	// references its template, page and sending profile and never writes
+	// through to them.
+	SMTP SMTP   `json:"smtp" gorm:"-"`
 	URL  string `json:"url"`
 }
 
@@ -43,14 +44,14 @@ type CampaignResults struct {
 	Id      int64    `json:"id"`
 	Name    string   `json:"name"`
 	Status  string   `json:"status"`
-	Results []Result `json:"results,omitempty"`
-	Events  []Event  `json:"timeline,omitempty"`
+	Results []Result `json:"results,omitempty" gorm:"-"`
+	Events  []Event  `json:"timeline,omitempty" gorm:"-"`
 }
 
 // CampaignSummaries is a struct representing the overview of campaigns
 type CampaignSummaries struct {
 	Total     int64             `json:"total"`
-	Campaigns []CampaignSummary `json:"campaigns"`
+	Campaigns []CampaignSummary `json:"campaigns" gorm:"-"`
 }
 
 // CampaignSummary is a struct representing the overview of a single camaign
@@ -62,7 +63,7 @@ type CampaignSummary struct {
 	CompletedDate time.Time     `json:"completed_date"`
 	Status        string        `json:"status"`
 	Name          string        `json:"name"`
-	Stats         CampaignStats `json:"stats"`
+	Stats         CampaignStats `json:"stats" gorm:"-"`
 }
 
 // CampaignStats is a struct representing the statistics for a single campaign
@@ -97,7 +98,7 @@ type EventDetails struct {
 // BeforeSave encrypts Details (which can hold credentials a target typed
 // into a cloned login page) before it's written to the database. It's a
 // GORM v1 callback, invoked automatically on every Save/Create.
-func (e *Event) BeforeSave() error {
+func (e *Event) BeforeSave(tx *gorm.DB) error {
 	enc, err := crypto.Encrypt(e.Details)
 	if err != nil {
 		return err
@@ -109,7 +110,7 @@ func (e *Event) BeforeSave() error {
 // AfterSave restores the plaintext Details on the in-memory struct once the
 // row is written, so callers that keep using the Event after saving it never
 // see ciphertext.
-func (e *Event) AfterSave() error {
+func (e *Event) AfterSave(tx *gorm.DB) error {
 	dec, err := crypto.Decrypt(e.Details)
 	if err != nil {
 		return err
@@ -122,7 +123,7 @@ func (e *Event) AfterSave() error {
 // it was loaded — a plain query, a Preload, or a Related() association —
 // so every read path sees plaintext transparently. It's a no-op for rows
 // written before encryption was enabled.
-func (e *Event) AfterFind() error {
+func (e *Event) AfterFind(tx *gorm.DB) error {
 	dec, err := crypto.Decrypt(e.Details)
 	if err != nil {
 		return err
@@ -226,17 +227,20 @@ func AddEvent(e *Event, campaignID int64) error {
 // an error is returned. Otherwise, the attribute name is set to [Deleted],
 // indicating the user deleted the attribute (template, smtp, etc.)
 func (c *Campaign) getDetails() error {
-	err := db.Model(c).Related(&c.Results).Error
+	err := db.Where("campaign_id=?", c.Id).Find(&c.Results).Error
 	if err != nil {
 		log.Warnf("%s: results not found for campaign", err)
 		return err
 	}
-	err = db.Model(c).Related(&c.Events).Error
+	err = db.Where("campaign_id=?", c.Id).Find(&c.Events).Error
 	if err != nil {
 		log.Warnf("%s: events not found for campaign", err)
 		return err
 	}
-	err = db.Table("templates").Where("id=?", c.TemplateId).Find(&c.Template).Error
+	// gorm adds the primary key of a filled-in destination to the query, so
+	// each nested object is cleared before it is loaded by its own id.
+	c.Template = Template{}
+	err = db.Table("templates").Where("id=?", c.TemplateId).First(&c.Template).Error
 	if err != nil {
 		if err != gorm.ErrRecordNotFound {
 			return err
@@ -249,7 +253,8 @@ func (c *Campaign) getDetails() error {
 		log.Warn(err)
 		return err
 	}
-	err = db.Table("pages").Where("id=?", c.PageId).Find(&c.Page).Error
+	c.Page = Page{}
+	err = db.Table("pages").Where("id=?", c.PageId).First(&c.Page).Error
 	if err != nil {
 		if err != gorm.ErrRecordNotFound {
 			return err
@@ -257,7 +262,8 @@ func (c *Campaign) getDetails() error {
 		c.Page = Page{Name: "[Deleted]"}
 		log.Warnf("%s: page not found for campaign", err)
 	}
-	err = db.Table("smtp").Where("id=?", c.SMTPId).Find(&c.SMTP).Error
+	c.SMTP = SMTP{}
+	err = db.Table("smtp").Where("id=?", c.SMTPId).First(&c.SMTP).Error
 	if err != nil {
 		// Check if the SMTP was deleted
 		if err != gorm.ErrRecordNotFound {
@@ -325,6 +331,10 @@ func getCampaignStatsWhere(cid int64, extraWhere string, args ...interface{}) (C
 	if extraWhere != "" {
 		query = query.Where(extraWhere, args...)
 	}
+	// Each count below adds its own condition. Without a new session gorm
+	// would keep adding them to the same statement, and every count after
+	// the first would be filtered by all the conditions before it.
+	query = query.Session(&gorm.Session{})
 	err := query.Count(&s.Total).Error
 	if err != nil {
 		return s, err
@@ -408,7 +418,9 @@ func GetCampaignSummary(id int64, oid int64) (CampaignSummary, error) {
 	cs := CampaignSummary{}
 	query := db.Table("campaigns").Where("organization_id = ? AND id = ?", oid, id)
 	query = query.Select("id, name, created_date, launch_date, send_by_date, completed_date, status")
-	err := query.Scan(&cs).Error
+	// Take, not Scan: Scan reports no error when there is no such row,
+	// and a campaign of another organization must come back as not found.
+	err := query.Take(&cs).Error
 	if err != nil {
 		log.Error(err)
 		return cs, err
@@ -434,11 +446,12 @@ func GetCampaignSummary(id int64, oid int64) (CampaignSummary, error) {
 // works from campaign ids it read from its own queue, never from a request.
 func GetCampaignMailContext(id int64) (Campaign, error) {
 	c := Campaign{}
-	err := db.Where("id = ?", id).Find(&c).Error
+	err := db.Where("id = ?", id).First(&c).Error
 	if err != nil {
 		return c, err
 	}
-	err = db.Table("smtp").Where("id=?", c.SMTPId).Find(&c.SMTP).Error
+	c.SMTP = SMTP{}
+	err = db.Table("smtp").Where("id=?", c.SMTPId).First(&c.SMTP).Error
 	if err != nil {
 		return c, err
 	}
@@ -446,7 +459,8 @@ func GetCampaignMailContext(id int64) (Campaign, error) {
 	if err != nil && err != gorm.ErrRecordNotFound {
 		return c, err
 	}
-	err = db.Table("templates").Where("id=?", c.TemplateId).Find(&c.Template).Error
+	c.Template = Template{}
+	err = db.Table("templates").Where("id=?", c.TemplateId).First(&c.Template).Error
 	if err != nil {
 		return c, err
 	}
@@ -463,7 +477,7 @@ func GetCampaignMailContext(id int64) (Campaign, error) {
 // already looked up; API handlers must use GetCampaign.
 func GetCampaignByID(id int64) (Campaign, error) {
 	c := Campaign{}
-	err := db.Where("id = ?", id).Find(&c).Error
+	err := db.Where("id = ?", id).First(&c).Error
 	if err != nil {
 		log.Errorf("%s: campaign not found", err)
 		return c, err
@@ -475,7 +489,7 @@ func GetCampaignByID(id int64) (Campaign, error) {
 // GetCampaign returns the campaign, if it exists, specified by the given id and organization id.
 func GetCampaign(id int64, oid int64) (Campaign, error) {
 	c := Campaign{}
-	err := db.Where("id = ?", id).Where("organization_id = ?", oid).Find(&c).Error
+	err := db.Where("id = ?", id).Where("organization_id = ?", oid).First(&c).Error
 	if err != nil {
 		log.Errorf("%s: campaign not found", err)
 		return c, err
@@ -487,7 +501,7 @@ func GetCampaign(id int64, oid int64) (Campaign, error) {
 // GetCampaignResults returns just the campaign results for the given campaign
 func GetCampaignResults(id int64, oid int64) (CampaignResults, error) {
 	cr := CampaignResults{}
-	err := db.Table("campaigns").Where("id=? and organization_id=?", id, oid).Find(&cr).Error
+	err := db.Table("campaigns").Where("id=? and organization_id=?", id, oid).First(&cr).Error
 	if err != nil {
 		log.WithFields(logrus.Fields{
 			"campaign_id": id,

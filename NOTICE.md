@@ -55,5 +55,9 @@ Ported parts (this list grows with each upgrade phase):
   longer matches every IPv4 and IPv6 address.
 - `internal/controllers/api/user.go`: a user cannot clear the lock or the
   forced password change on their own account.
+- Database layer: the move from `jinzhu/gorm` to `gorm.io/gorm` and from
+  `liamstask/goose` to `pressly/goose/v3` follows the Gophish-NG commits
+  `014718d` and `498f19f`; the MySQL integration test is modelled on its
+  `models/mysql_test.go`.
 - CI layout: separate `gofmt`, `golangci-lint` and `govulncheck` jobs, and
   the `errcheck` exclusions in `.golangci.yml`.

@@ -203,7 +203,7 @@ func (s *ModelsSuite) TestGenerateMailLog(ch *check.C) {
 	ch.Assert(err, check.Equals, nil)
 
 	m := MailLog{}
-	err = db.Where("r_id=?", result.RId).Find(&m).Error
+	err = db.Where("r_id=?", result.RId).First(&m).Error
 	ch.Assert(err, check.Equals, nil)
 	ch.Assert(m.RId, check.Equals, result.RId)
 	ch.Assert(m.CampaignId, check.Equals, campaign.Id)

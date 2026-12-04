@@ -12,7 +12,7 @@ import (
 	log "github.com/hookline/hookline/internal/logger"
 	"github.com/hookline/hookline/internal/models"
 	"github.com/hookline/hookline/internal/report"
-	"github.com/jinzhu/gorm"
+	"gorm.io/gorm"
 )
 
 // campaignScope returns the organization whose campaigns the request may

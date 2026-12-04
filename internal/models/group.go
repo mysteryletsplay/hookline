@@ -7,8 +7,8 @@ import (
 	"time"
 
 	log "github.com/hookline/hookline/internal/logger"
-	"github.com/jinzhu/gorm"
 	"github.com/sirupsen/logrus"
+	"gorm.io/gorm"
 )
 
 // Group contains the fields needed for a user -> group mapping
@@ -19,13 +19,13 @@ type Group struct {
 	OrganizationId int64     `json:"-" gorm:"column:organization_id"`
 	Name           string    `json:"name"`
 	ModifiedDate   time.Time `json:"modified_date"`
-	Targets        []Target  `json:"targets" sql:"-"`
+	Targets        []Target  `json:"targets" gorm:"-"`
 }
 
 // GroupSummaries is a struct representing the overview of Groups.
 type GroupSummaries struct {
 	Total  int64          `json:"total"`
-	Groups []GroupSummary `json:"groups"`
+	Groups []GroupSummary `json:"groups" gorm:"-"`
 }
 
 // GroupSummary represents a summary of the Group model. The only
@@ -147,7 +147,7 @@ func GetGroupSummaries(oid int64) (GroupSummaries, error) {
 // GetGroup returns the group, if it exists, specified by the given id and user_id.
 func GetGroup(id int64, oid int64) (Group, error) {
 	g := Group{}
-	err := db.Where("organization_id=? and id=?", oid, id).Find(&g).Error
+	err := db.Where("organization_id=? and id=?", oid, id).First(&g).Error
 	if err != nil {
 		log.Error(err)
 		return g, err
@@ -163,7 +163,8 @@ func GetGroup(id int64, oid int64) (Group, error) {
 func GetGroupSummary(id int64, oid int64) (GroupSummary, error) {
 	g := GroupSummary{}
 	query := db.Table("groups").Where("organization_id=? and id=?", oid, id)
-	err := query.Select("id, name, modified_date").Scan(&g).Error
+	// Take, not Scan: Scan reports no error when there is no such row.
+	err := query.Select("id, name, modified_date").Take(&g).Error
 	if err != nil {
 		log.Error(err)
 		return g, err
@@ -179,7 +180,7 @@ func GetGroupSummary(id int64, oid int64) (GroupSummary, error) {
 // GetGroupByName returns the group, if it exists, specified by the given name and user_id.
 func GetGroupByName(n string, oid int64) (Group, error) {
 	g := Group{}
-	err := db.Where("organization_id=? and name=?", oid, n).Find(&g).Error
+	err := db.Where("organization_id=? and name=?", oid, n).First(&g).Error
 	if err != nil {
 		log.Error(err)
 		return g, err
@@ -333,7 +334,8 @@ func insertTargetIntoGroup(tx *gorm.DB, t Target, gid int64) error {
 		}).Error(err)
 		return err
 	}
-	err = tx.Save(&GroupTarget{GroupId: gid, TargetId: t.Id}).Error
+	// The join table has no primary key, so this is always a new row.
+	err = tx.Create(&GroupTarget{GroupId: gid, TargetId: t.Id}).Error
 	if err != nil {
 		log.Error(err)
 		return err

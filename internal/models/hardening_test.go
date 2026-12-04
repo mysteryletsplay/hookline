@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"github.com/hookline/hookline/internal/crypto"
-	"github.com/jinzhu/gorm"
+	"gorm.io/gorm"
 
 	check "gopkg.in/check.v1"
 )
