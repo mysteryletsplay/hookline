@@ -94,6 +94,7 @@ func statsRows(s models.CampaignStats) [][2]string {
 		{"Emails opened", fmt.Sprintf("%d (%s)", s.OpenedEmail, rate(s.OpenedEmail))},
 		{"Links clicked", fmt.Sprintf("%d (%s)", s.ClickedLink, rate(s.ClickedLink))},
 		{"Data submitted", fmt.Sprintf("%d (%s)", s.SubmittedData, rate(s.SubmittedData))},
+		{"Attachments opened", fmt.Sprintf("%d (%s)", s.AttachmentOpened, rate(s.AttachmentOpened))},
 		{"Reported as suspicious", fmt.Sprintf("%d (%s)", s.EmailReported, rate(s.EmailReported))},
 		{"Errors", fmt.Sprintf("%d (%s)", s.Error, rate(s.Error))},
 	}
@@ -183,10 +184,10 @@ func CampaignPDF(summary models.CampaignSummary, results models.CampaignResults,
 		pdf.CellFormat(0, 8, "By department / position", "", 1, "L", false, 0, "")
 		pdf.SetFont("Helvetica", "B", 9)
 		pdf.SetFillColor(230, 230, 230)
-		for _, h := range []string{"Position", "Total", "Sent", "Opened", "Clicked", "Submitted", "Reported"} {
-			w := 25.0
+		for _, h := range []string{"Position", "Total", "Sent", "Opened", "Clicked", "Submitted", "Attachment", "Reported"} {
+			w := 20.0
 			if h == "Position" {
-				w = 45.0
+				w = 40.0
 			}
 			pdf.CellFormat(w, 7, h, "1", 0, "C", true, 0, "")
 		}
@@ -194,9 +195,9 @@ func CampaignPDF(summary models.CampaignSummary, results models.CampaignResults,
 		pdf.SetFont("Helvetica", "", 9)
 		for _, p := range positions {
 			s := p.Stats
-			pdf.CellFormat(45, 6, tr(p.Position), "1", 0, "L", false, 0, "")
-			for _, v := range []int64{s.Total, s.EmailsSent, s.OpenedEmail, s.ClickedLink, s.SubmittedData, s.EmailReported} {
-				pdf.CellFormat(25, 6, fmt.Sprintf("%d", v), "1", 0, "C", false, 0, "")
+			pdf.CellFormat(40, 6, tr(p.Position), "1", 0, "L", false, 0, "")
+			for _, v := range []int64{s.Total, s.EmailsSent, s.OpenedEmail, s.ClickedLink, s.SubmittedData, s.AttachmentOpened, s.EmailReported} {
+				pdf.CellFormat(20, 6, fmt.Sprintf("%d", v), "1", 0, "C", false, 0, "")
 			}
 			pdf.Ln(-1)
 		}
@@ -211,7 +212,7 @@ func CampaignPDF(summary models.CampaignSummary, results models.CampaignResults,
 		label string
 		width float64
 	}{
-		{"Email", 70}, {"Status", 35}, {"Reported", 20}, {"Sent", 32}, {"Last updated", 33},
+		{"Email", 56}, {"Status", 28}, {"Attachment", 20}, {"Reported", 18}, {"Sent", 29}, {"Last updated", 29},
 	} {
 		pdf.CellFormat(h.width, 7, h.label, "1", 0, "C", true, 0, "")
 	}
@@ -222,11 +223,16 @@ func CampaignPDF(summary models.CampaignSummary, results models.CampaignResults,
 		if r.Reported {
 			reported = "Yes"
 		}
-		pdf.CellFormat(70, 6, tr(r.Email), "1", 0, "L", false, 0, "")
-		pdf.CellFormat(35, 6, tr(r.Status), "1", 0, "L", false, 0, "")
-		pdf.CellFormat(20, 6, reported, "1", 0, "C", false, 0, "")
-		pdf.CellFormat(32, 6, r.SendDate.Format("2006-01-02 15:04"), "1", 0, "L", false, 0, "")
-		pdf.CellFormat(33, 6, r.ModifiedDate.Format("2006-01-02 15:04"), "1", 0, "L", false, 0, "")
+		attachment := ""
+		if r.AttachmentOpened {
+			attachment = "Opened"
+		}
+		pdf.CellFormat(56, 6, tr(r.Email), "1", 0, "L", false, 0, "")
+		pdf.CellFormat(28, 6, tr(r.Status), "1", 0, "L", false, 0, "")
+		pdf.CellFormat(20, 6, attachment, "1", 0, "C", false, 0, "")
+		pdf.CellFormat(18, 6, reported, "1", 0, "C", false, 0, "")
+		pdf.CellFormat(29, 6, r.SendDate.Format("2006-01-02 15:04"), "1", 0, "L", false, 0, "")
+		pdf.CellFormat(29, 6, r.ModifiedDate.Format("2006-01-02 15:04"), "1", 0, "L", false, 0, "")
 		pdf.Ln(-1)
 	}
 	pdf.Ln(4)
@@ -331,7 +337,7 @@ func CampaignExcel(summary models.CampaignSummary, results models.CampaignResult
 		if _, err := f.NewSheet(posSheet); err != nil {
 			return nil, err
 		}
-		headers := []string{"Position", "Total", "Sent", "Opened", "Clicked", "Submitted", "Reported", "Error"}
+		headers := []string{"Position", "Total", "Sent", "Opened", "Clicked", "Submitted", "Attachment opened", "Reported", "Error"}
 		for i, h := range headers {
 			cell, _ := excelize.CoordinatesToCellName(i+1, 1)
 			f.SetCellValue(posSheet, cell, h)
@@ -339,7 +345,7 @@ func CampaignExcel(summary models.CampaignSummary, results models.CampaignResult
 		for i, p := range positions {
 			r := i + 2
 			s := p.Stats
-			values := []interface{}{p.Position, s.Total, s.EmailsSent, s.OpenedEmail, s.ClickedLink, s.SubmittedData, s.EmailReported, s.Error}
+			values := []interface{}{p.Position, s.Total, s.EmailsSent, s.OpenedEmail, s.ClickedLink, s.SubmittedData, s.AttachmentOpened, s.EmailReported, s.Error}
 			for c, v := range values {
 				cell, _ := excelize.CoordinatesToCellName(c+1, r)
 				f.SetCellValue(posSheet, cell, v)
@@ -351,14 +357,14 @@ func CampaignExcel(summary models.CampaignSummary, results models.CampaignResult
 	if _, err := f.NewSheet(resultsSheet); err != nil {
 		return nil, err
 	}
-	for i, h := range []string{"Email", "First name", "Last name", "Position", "Status", "Reported", "Send date", "Last updated"} {
+	for i, h := range []string{"Email", "First name", "Last name", "Position", "Status", "Attachment opened", "Reported", "Send date", "Last updated"} {
 		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
 		f.SetCellValue(resultsSheet, cell, h)
 	}
 	for i, r := range results.Results {
 		row := i + 2
 		values := []interface{}{
-			r.Email, r.FirstName, r.LastName, r.Position, r.Status, r.Reported,
+			r.Email, r.FirstName, r.LastName, r.Position, r.Status, r.AttachmentOpened, r.Reported,
 			r.SendDate.Format(dateLayout), r.ModifiedDate.Format(dateLayout),
 		}
 		for c, v := range values {
