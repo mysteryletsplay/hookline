@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"net/url"
 	"path/filepath"
@@ -25,6 +26,13 @@ type Attachment struct {
 
 // Validate ensures that the provided attachment uses the supported template variables correctly.
 func (a Attachment) Validate() error {
+	data, err := base64.StdEncoding.DecodeString(a.Content)
+	if err != nil {
+		return attachmentError("the content of %q is not valid base64", a.Name)
+	}
+	if err := checkAttachment(a.Name, data); err != nil {
+		return fmt.Errorf("%s: %w", a.Name, err)
+	}
 	vc := ValidationContext{
 		FromAddress: "foo@bar.com",
 		BaseURL:     "http://example.com",
