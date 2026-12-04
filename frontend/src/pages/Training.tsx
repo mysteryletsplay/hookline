@@ -126,7 +126,11 @@ export default function Training() {
       {!loading && data.people === 0 ? (
         <EmptyState
           title="Nothing to plan yet"
-          text="Once a campaign has delivered its emails, this page shows who clicked, which departments are most susceptible and when each person should be trained and tested again."
+          text={
+            (data.anonymized_campaigns ?? 0) > 0
+              ? 'Every campaign so far is anonymized, so nobody can be named. Once a campaign that keeps its recipients has delivered its emails, this page shows who clicked and when each person should be trained and tested again.'
+              : 'Once a campaign has delivered its emails, this page shows who clicked, which departments are most susceptible and when each person should be trained and tested again.'
+          }
         />
       ) : (
         <>
@@ -145,7 +149,7 @@ export default function Training() {
                   {tested.slice(0, 6).map((p) => (
                     <li key={p.position} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] items-center gap-3">
                       <span className="truncate text-sm text-slate-300" title={p.position}>
-                        {p.position} <span className="text-slate-500">· {p.people}</span>
+                        {p.position} {p.people > 0 && <span className="text-slate-500">· {p.people}</span>}
                       </span>
                       <RateBar value={p.failure_rate} color={RISK_COLOR[p.risk]} />
                     </li>

@@ -114,7 +114,7 @@ export default function Dashboard() {
                   .map((p) => (
                     <li key={p.position} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] items-center gap-3">
                       <span className="truncate text-sm text-slate-300" title={p.position}>
-                        {p.position} <span className="text-slate-500">· {p.people}</span>
+                        {p.position} {p.people > 0 && <span className="text-slate-500">· {p.people}</span>}
                       </span>
                       <RateBar value={p.failure_rate} color={RISK_COLOR[p.risk]} />
                     </li>
@@ -130,7 +130,11 @@ export default function Dashboard() {
               }
             >
               {analytics.recipients.filter((r) => r.risk !== 'low').length === 0 ? (
-                <p className="text-sm text-slate-500">Nobody clicked so far. Keep everyone in the routine rotation.</p>
+                <p className="text-sm text-slate-500">
+                  {analytics.anonymized_campaigns > 0
+                    ? 'Nobody to name: anonymized campaigns count in the totals only, so their recipients are not listed here.'
+                    : 'Nobody clicked so far. Keep everyone in the routine rotation.'}
+                </p>
               ) : (
                 <ul className="divide-y divide-slate-800">
                   {analytics.recipients
