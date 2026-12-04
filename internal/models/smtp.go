@@ -275,7 +275,7 @@ func PostSMTP(s *SMTP) error {
 		return err
 	}
 	// Insert into the DB
-	err = s.saveEncrypted(func(s *SMTP) error { return db.Save(s).Error })
+	err = s.saveEncrypted(func(s *SMTP) error { return nameConflict(db.Save(s).Error) })
 	if err != nil {
 		log.Error(err)
 	}
@@ -302,9 +302,10 @@ func PutSMTP(s *SMTP) error {
 	if err = resolveOrganization(&s.OrganizationId, s.UserId); err != nil {
 		return err
 	}
-	err = s.saveEncrypted(func(s *SMTP) error { return db.Where("id=?", s.Id).Save(s).Error })
+	err = s.saveEncrypted(func(s *SMTP) error { return nameConflict(db.Where("id=?", s.Id).Save(s).Error) })
 	if err != nil {
 		log.Error(err)
+		return err
 	}
 	// Delete all custom headers, and replace with new ones
 	err = db.Where("smtp_id=?", s.Id).Delete(&Header{}).Error

@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/hookline/hookline/internal/audit"
 	"github.com/hookline/hookline/internal/safe"
 	"net/http"
 	"strconv"
@@ -64,7 +65,10 @@ func (as *Server) Campaigns(w http.ResponseWriter, r *http.Request) {
 		}
 		// If the campaign is scheduled to launch immediately, send it to the worker.
 		// Otherwise, the worker will pick it up at the scheduled time
+		record(r, audit.EventCampaignCreated, campaignTarget(c.Id, c.Name), map[string]any{
+			"recipients": len(c.Results), "launch_date": c.LaunchDate})
 		if c.Status == models.CampaignInProgress {
+			record(r, audit.EventCampaignLaunched, campaignTarget(c.Id, c.Name), nil)
 			safe.Go("campaign launch", func() { as.worker.LaunchCampaign(c) })
 		}
 		JSONResponse(w, withoutSMTPSecret(c), http.StatusCreated)
@@ -106,6 +110,7 @@ func (as *Server) Campaign(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: "Error deleting campaign"}, http.StatusInternalServerError)
 			return
 		}
+		record(r, audit.EventCampaignDeleted, campaignTarget(c.Id, c.Name), nil)
 		JSONResponse(w, models.Response{Success: true, Message: "Campaign deleted successfully!"}, http.StatusOK)
 	}
 }
@@ -159,6 +164,7 @@ func (as *Server) CampaignComplete(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: "Error completing campaign"}, http.StatusInternalServerError)
 			return
 		}
+		record(r, audit.EventCampaignCompleted, campaignTarget(id, ""), nil)
 		JSONResponse(w, models.Response{Success: true, Message: "Campaign completed successfully!"}, http.StatusOK)
 	}
 }
@@ -232,6 +238,7 @@ func (as *Server) CampaignExportPDF(w http.ResponseWriter, r *http.Request) {
 		JSONResponse(w, models.Response{Success: false, Message: "Error generating PDF report"}, http.StatusInternalServerError)
 		return
 	}
+	record(r, audit.EventCampaignExported, campaignTarget(id, summary.Name), map[string]any{"format": "pdf"})
 	w.Header().Set("Content-Type", "application/pdf")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="campaign-%d-report.pdf"`, id))
 	w.Write(data)
@@ -255,6 +262,7 @@ func (as *Server) CampaignExportExcel(w http.ResponseWriter, r *http.Request) {
 		JSONResponse(w, models.Response{Success: false, Message: "Error generating Excel report"}, http.StatusInternalServerError)
 		return
 	}
+	record(r, audit.EventCampaignExported, campaignTarget(id, summary.Name), map[string]any{"format": "xlsx"})
 	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="campaign-%d-report.xlsx"`, id))
 	w.Write(data)

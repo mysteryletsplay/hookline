@@ -21,6 +21,11 @@ func (as *Server) SendingProfiles(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			log.Error(err)
 		}
+		if !canModifyObjects(r) {
+			for i := range ss {
+				ss[i].Password = ""
+			}
+		}
 		JSONResponse(w, ss, http.StatusOK)
 	//POST: Create a new SMTP and return it as JSON
 	case "POST":
@@ -43,7 +48,7 @@ func (as *Server) SendingProfiles(w http.ResponseWriter, r *http.Request) {
 		s.OrganizationId = ctx.Get(r, "organization_id").(int64)
 		err = models.PostSMTP(&s)
 		if err != nil {
-			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
+			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, saveErrorStatus(err, http.StatusInternalServerError))
 			return
 		}
 		JSONResponse(w, s, http.StatusCreated)
@@ -62,6 +67,9 @@ func (as *Server) SendingProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case "GET":
+		if !canModifyObjects(r) {
+			s.Password = ""
+		}
 		JSONResponse(w, s, http.StatusOK)
 	case "DELETE":
 		err = models.DeleteSMTP(id, ctx.Get(r, "organization_id").(int64))
@@ -90,7 +98,7 @@ func (as *Server) SendingProfile(w http.ResponseWriter, r *http.Request) {
 		s.OrganizationId = ctx.Get(r, "organization_id").(int64)
 		err = models.PutSMTP(&s)
 		if err != nil {
-			JSONResponse(w, models.Response{Success: false, Message: "Error updating page"}, http.StatusInternalServerError)
+			JSONResponse(w, models.Response{Success: false, Message: "Error updating sending profile: " + err.Error()}, saveErrorStatus(err, http.StatusInternalServerError))
 			return
 		}
 		JSONResponse(w, s, http.StatusOK)

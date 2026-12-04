@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"github.com/hookline/hookline/internal/audit"
 	"net"
 	"net/http"
 	"strings"
@@ -93,7 +94,16 @@ func (as *Server) Login(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		clientIP = r.RemoteAddr
 	}
+	failed := func(reason string, u *models.User) {
+		e := audit.Event{Event: audit.EventLoginFailure, Outcome: audit.OutcomeFailure, Reason: reason,
+			Actor: &audit.Actor{Username: lr.Username}, SourceIP: clientIP}
+		if u != nil {
+			e.Actor, e.OrganizationID = auditActor(*u), u.OrganizationId
+		}
+		audit.Record(e)
+	}
 	if !as.limiter.Allow(clientIP + "|" + strings.ToLower(lr.Username)) {
+		failed(audit.ReasonRateLimited, nil)
 		JSONResponse(w, loginResponse{Success: false, Message: "Too many login attempts. Try again in a minute."}, http.StatusTooManyRequests)
 		return
 	}
@@ -104,19 +114,24 @@ func (as *Server) Login(w http.ResponseWriter, r *http.Request) {
 		_ = auth.ValidatePassword(lr.Password, dummyPasswordHash)
 		// Deliberately the same message as an invalid password, so this
 		// endpoint doesn't leak which usernames exist.
+		failed(audit.ReasonUnknownUser, nil)
 		JSONResponse(w, loginResponse{Success: false, Message: "Invalid username or password"}, http.StatusUnauthorized)
 		return
 	}
 	if err := auth.ValidatePassword(lr.Password, u.Hash); err != nil {
+		failed(audit.ReasonInvalidPassword, &u)
 		JSONResponse(w, loginResponse{Success: false, Message: "Invalid username or password"}, http.StatusUnauthorized)
 		return
 	}
 	if u.AccountLocked {
+		failed(audit.ReasonAccountLocked, &u)
 		JSONResponse(w, loginResponse{Success: false, Message: "Account locked"}, http.StatusForbidden)
 		return
 	}
+	passwordChanged := false
 	if u.PasswordChangeRequired {
 		if lr.NewPassword == "" {
+			failed(audit.ReasonPasswordChange, &u)
 			JSONResponse(w, loginResponse{Success: false, Message: "You must choose a new password before you can sign in", PasswordChangeRequired: true}, http.StatusForbidden)
 			return
 		}
@@ -136,6 +151,7 @@ func (as *Server) Login(w http.ResponseWriter, r *http.Request) {
 		}
 		u.Hash = hash
 		u.PasswordChangeRequired = false
+		passwordChanged = true
 	}
 	u.LastLogin = time.Now().UTC()
 	if err := models.PutUser(&u); err != nil {
@@ -143,5 +159,11 @@ func (as *Server) Login(w http.ResponseWriter, r *http.Request) {
 		JSONResponse(w, loginResponse{Success: false, Message: "Error completing the login"}, http.StatusInternalServerError)
 		return
 	}
+	if passwordChanged {
+		audit.Record(audit.Event{Event: audit.EventPasswordChanged, Outcome: audit.OutcomeSuccess, OrganizationID: u.OrganizationId,
+			Actor: auditActor(u), Target: userTarget(u), SourceIP: clientIP, Details: map[string]any{"forced": true}})
+	}
+	audit.Record(audit.Event{Event: audit.EventLoginSuccess, Outcome: audit.OutcomeSuccess, OrganizationID: u.OrganizationId,
+		Actor: auditActor(u), SourceIP: clientIP})
 	JSONResponse(w, loginResponse{Success: true, Message: "Login successful", ApiKey: u.ApiKey, User: &u}, http.StatusOK)
 }

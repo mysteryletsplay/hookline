@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"github.com/hookline/hookline/internal/audit"
 	"net/http"
 	"strconv"
 
@@ -37,6 +38,7 @@ func (as *Server) Organizations(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		log.Infof("Created organization %q (%s)", org.Name, org.Slug)
+		recordIn(r, org.Id, audit.EventOrganizationCreated, organizationTarget(org), nil)
 		JSONResponse(w, org, http.StatusCreated)
 	}
 }
@@ -65,6 +67,7 @@ func (as *Server) Organization(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: "Invalid JSON structure"}, http.StatusBadRequest)
 			return
 		}
+		before := existing
 		existing.Name = update.Name
 		if update.Slug != "" {
 			existing.Slug = update.Slug
@@ -73,6 +76,9 @@ func (as *Server) Organization(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusBadRequest)
 			return
 		}
+		recordIn(r, existing.Id, audit.EventOrganizationModified, organizationTarget(existing), map[string]any{
+			"name": map[string]string{"from": before.Name, "to": existing.Name},
+			"slug": map[string]string{"from": before.Slug, "to": existing.Slug}})
 		JSONResponse(w, existing, http.StatusOK)
 	case "DELETE":
 		if err := models.DeleteOrganization(id); err != nil {
@@ -80,6 +86,7 @@ func (as *Server) Organization(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		log.Infof("Deleted organization %q (%s)", existing.Name, existing.Slug)
+		recordIn(r, existing.Id, audit.EventOrganizationDeleted, organizationTarget(existing), nil)
 		JSONResponse(w, models.Response{Success: true, Message: "Organization deleted successfully!"}, http.StatusOK)
 	}
 }

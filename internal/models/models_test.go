@@ -1,6 +1,7 @@
 package models
 
 import (
+	"fmt"
 	"gorm.io/gorm"
 	"testing"
 
@@ -54,9 +55,20 @@ func (s *ModelsSuite) TearDownTest(c *check.C) {
 	db.Not("slug", DefaultOrganizationSlug).Delete(&Organization{})
 }
 
+// dependencySets numbers the names createCampaignDependencies hands out.
+var dependencySets int
+
 func (s *ModelsSuite) createCampaignDependencies(ch *check.C, optional ...string) Campaign {
 	// we use the optional parameter to pass an alternative subject
-	group := Group{Name: "Test Group"}
+	//
+	// Names are unique within an organization, so a test that asks for a
+	// second set of dependencies gets numbered ones.
+	suffix := ""
+	if _, err := GetGroupByName("Test Group", 1); err == nil {
+		dependencySets++
+		suffix = fmt.Sprintf(" %d", dependencySets)
+	}
+	group := Group{Name: "Test Group" + suffix}
 	group.Targets = []Target{
 		Target{BaseRecipient: BaseRecipient{Email: "test1@example.com", FirstName: "First", LastName: "Example"}},
 		Target{BaseRecipient: BaseRecipient{Email: "test2@example.com", FirstName: "Second", LastName: "Example"}},
@@ -67,7 +79,7 @@ func (s *ModelsSuite) createCampaignDependencies(ch *check.C, optional ...string
 	ch.Assert(PostGroup(&group), check.Equals, nil)
 
 	// Add a template
-	t := Template{Name: "Test Template"}
+	t := Template{Name: "Test Template" + suffix}
 	if len(optional) > 0 {
 		t.Subject = optional[0]
 	} else {
@@ -79,13 +91,13 @@ func (s *ModelsSuite) createCampaignDependencies(ch *check.C, optional ...string
 	ch.Assert(PostTemplate(&t), check.Equals, nil)
 
 	// Add a landing page
-	p := Page{Name: "Test Page"}
+	p := Page{Name: "Test Page" + suffix}
 	p.HTML = "<html>Test</html>"
 	p.UserId = 1
 	ch.Assert(PostPage(&p), check.Equals, nil)
 
 	// Add a sending profile
-	smtp := SMTP{Name: "Test Page"}
+	smtp := SMTP{Name: "Test Page" + suffix}
 	smtp.UserId = 1
 	smtp.Host = "example.com"
 	smtp.FromAddress = "test@test.com"

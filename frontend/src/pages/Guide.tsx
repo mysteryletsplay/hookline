@@ -16,6 +16,14 @@ const toc = [
 // operator would notice.
 const updates: { version: string; items: string[] }[] = [
   {
+    version: 'Version 0.3.0',
+    items: [
+      'New Auditor role: a read-only login for an organization, for example for a customer, a works council or a data protection officer.',
+      'Names of emails, landing pages, sending profiles and recipient groups are unique within an organization. Existing duplicates were renamed by appending their number, e.g. “Payroll (17)”.',
+      'Optional audit log on the server: sign-ins, changes to users and organizations, campaign launches and deletions, exports and a Super Admin entering an organization are written to a file, each with the organization concerned.',
+    ],
+  },
+  {
     version: 'December 2026',
     items: [
       'Organizations now own their data: recipients, emails, landing pages, sending profiles and campaigns are shared inside a company and separated between companies.',
@@ -128,6 +136,11 @@ export default function Guide() {
           <ul className="list-disc space-y-1.5 pl-5">
             <li>
               <strong>User</strong> — works with everything in their organization.
+            </li>
+            <li>
+              <strong>Auditor</strong> — reads the campaigns, results, reports and exports of their organization and
+              changes nothing. Buttons that create, edit or delete are hidden, and the API key of an auditor is refused
+              for anything but reading. An auditor can still change their own password and API key.
             </li>
             <li>
               <strong>Org Admin</strong> — also manages the logins of their organization.

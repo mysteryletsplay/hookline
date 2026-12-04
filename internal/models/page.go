@@ -155,7 +155,7 @@ func PostPage(p *Page) error {
 		return err
 	}
 	// Insert into the DB
-	err = db.Save(p).Error
+	err = nameConflict(db.Save(p).Error)
 	if err != nil {
 		log.Error(err)
 	}
@@ -172,7 +172,7 @@ func PutPage(p *Page) error {
 	if err = resolveOrganization(&p.OrganizationId, p.UserId); err != nil {
 		return err
 	}
-	err = db.Where("id=?", p.Id).Save(p).Error
+	err = nameConflict(db.Where("id=?", p.Id).Save(p).Error)
 	if err != nil {
 		log.Error(err)
 	}

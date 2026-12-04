@@ -7,13 +7,22 @@
 An organization is a tenant (one company). Its campaigns, groups,
 templates, landing pages and sending profiles belong to the organization
 and are shared by all of its users; nothing is visible across
-organizations. Three roles sit on top:
+organizations. Four roles sit on top:
 
 | Role (slug)                  | Scope                                                                                          |
 |-------------------------------|-------------------------------------------------------------------------------------------------|
 | Super Admin (`super_admin`)  | The root account. Creates/renames/deletes organizations, sees the overview of all of them, and can work inside any organization. |
 | Org Admin (`admin`)          | Scoped to their own organization. Works with all of its objects and manages its users (but not a Super Admin, and cannot grant the Super Admin role). |
 | User (`user`)                | Works with all objects of their own organization. |
+| Auditor (`auditor`)          | Reads everything in their own organization (campaigns, results, reports, PDF/Excel exports, templates, groups) and changes nothing. |
+
+The **Auditor** is meant for a customer contact, a works council or a data
+protection officer. Every request that is not a read is refused with 403,
+in the dashboard and with the auditor's API key alike; that includes
+completing a campaign, sending test emails and imports. The only things an
+auditor can change are their own password and API key. Stored SMTP
+passwords are not shown to an auditor. The dashboard hides the buttons an
+auditor cannot use.
 
 A Super Admin chooses the organization to work in with the *Working in*
 switcher of the dashboard, or over the API with the header
@@ -42,6 +51,14 @@ A few things are deliberately stricter than upstream GoPhish:
 - **SMTP passwords** are not included in campaign responses; they are only
   readable through the sending-profile endpoints of the organization that
   owns them.
+
+- **Unique names.** The name of a template, landing page, sending profile
+  or recipient group is unique within its organization (the same name may
+  exist in another one). Saving a second object under a taken name is
+  answered with `409 Conflict`. The upgrade to 0.3.0 renames existing
+  duplicates by appending their id, e.g. `Payroll (17)`; the oldest one
+  keeps its name and nothing is deleted.
+- **Audit log.** Optional, see `docs/setup.md`.
 
 Each user belongs to exactly one organization (`organization_id`), and so
 does every campaign, group, template, page and sending profile. Upgrading

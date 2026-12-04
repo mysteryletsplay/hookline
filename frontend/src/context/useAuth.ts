@@ -5,6 +5,8 @@ export interface AuthContextValue {
   user: User | null
   isSuperAdmin: boolean
   isOrgAdmin: boolean
+  /** False for the read-only auditor role: the pages then hide everything that changes data. */
+  canEdit: boolean
   /** The organization a Super Admin has opened; null in the all-organizations view and for everyone else. */
   activeOrg: ActiveOrganization | null
   /** The organization the pages currently show: the opened one, else the account's own. */

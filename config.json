@@ -19,5 +19,9 @@
 	"logging": {
 		"filename": "",
 		"level": ""
+	},
+	"audit_log": {
+		"enabled": false,
+		"path": "audit.log"
 	}
 }

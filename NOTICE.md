@@ -59,5 +59,14 @@ Ported parts (this list grows with each upgrade phase):
   `liamstask/goose` to `pressly/goose/v3` follows the Gophish-NG commits
   `014718d` and `498f19f`; the MySQL integration test is modelled on its
   `models/mysql_test.go`.
+- Auditor role (`auditor`): a read-only role, here scoped to the
+  organization. Completing a campaign, a `GET` upstream, is additionally
+  guarded, and stored SMTP passwords are hidden from it.
+- `internal/audit`: the JSON Lines audit log. HookLine adds the
+  `organization_id` to every entry and its own events (organizations,
+  Super Admin organization switch, PDF/Excel export).
+- Unique names for templates, pages, sending profiles and groups, with a
+  migration that renames existing duplicates. Gophish-NG makes them unique
+  per user, HookLine per organization.
 - CI layout: separate `gofmt`, `golangci-lint` and `govulncheck` jobs, and
   the `errcheck` exclusions in `.golangci.yml`.

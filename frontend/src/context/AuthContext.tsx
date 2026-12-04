@@ -60,6 +60,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const isSuperAdmin = user?.role?.slug === 'super_admin'
   const isOrgAdmin = user?.role?.slug === 'admin' || isSuperAdmin
+  // Display only, like the two above: the server refuses an auditor's writes.
+  const canEdit = user?.role?.slug !== 'auditor'
 
   return (
     <AuthContext.Provider
@@ -67,6 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         isSuperAdmin,
         isOrgAdmin,
+        canEdit,
         activeOrg,
         workingOrgId: activeOrg?.id ?? user?.organization_id ?? 0,
         workingOrgName: activeOrg?.name ?? user?.organization?.name ?? 'Your organization',

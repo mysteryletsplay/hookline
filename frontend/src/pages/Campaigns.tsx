@@ -26,6 +26,7 @@ import {
   inputClass,
 } from '../components/ui'
 import { formatDate } from '../lib/format'
+import { useAuth } from '../context/useAuth'
 
 function statusTone(status: string) {
   if (status === 'Completed') return 'good' as const
@@ -38,8 +39,9 @@ export default function Campaigns() {
     async () => (await campaignsApi.summaries()).campaigns,
     [] as CampaignSummary[],
   )
+  const { canEdit } = useAuth()
   const [params, setParams] = useSearchParams()
-  const creating = params.get('new') === '1'
+  const creating = canEdit && params.get('new') === '1'
   const [deleting, setDeleting] = useState<CampaignSummary | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -68,7 +70,7 @@ export default function Campaigns() {
       <PageHeader
         title="Campaigns"
         description="Phishing simulations sent to your recipient groups."
-        actions={<Button onClick={openCreate}>New campaign</Button>}
+        actions={canEdit && <Button onClick={openCreate}>New campaign</Button>}
       />
       {error && <Alert>{error}</Alert>}
 
@@ -76,7 +78,7 @@ export default function Campaigns() {
         <EmptyState
           title="No campaigns yet"
           text="A campaign sends one email template to one or more recipient groups and records who opens, clicks and submits."
-          action={<Button onClick={openCreate}>New campaign</Button>}
+          action={canEdit && <Button onClick={openCreate}>New campaign</Button>}
         />
       ) : (
         <Table>
@@ -118,16 +120,18 @@ export default function Campaigns() {
                 <td className="text-right font-mono text-slate-300">{c.stats.submitted_data}</td>
                 <td className="text-right font-mono text-slate-300">{c.stats.email_reported}</td>
                 <td className="text-right">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setDeleteError(null)
-                      setDeleting(c)
-                    }}
-                  >
-                    Delete
-                  </Button>
+                  {canEdit && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setDeleteError(null)
+                        setDeleting(c)
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  )}
                 </td>
               </tr>
             ))}

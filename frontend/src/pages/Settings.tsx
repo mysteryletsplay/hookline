@@ -31,11 +31,12 @@ import { formatDate } from '../lib/format'
 type TabId = 'sending' | 'mailbox' | 'webhooks' | 'account'
 
 export default function Settings() {
-  const { isSuperAdmin } = useAuth()
+  const { isSuperAdmin, canEdit } = useAuth()
   const [params, setParams] = useSearchParams()
   const tabs: { id: TabId; label: string }[] = [
     { id: 'sending', label: 'Sending profiles' },
-    { id: 'mailbox', label: 'Reporting mailbox' },
+    // The mailbox form only saves and tests, so a read-only account has no use for it.
+    ...(canEdit ? [{ id: 'mailbox' as const, label: 'Reporting mailbox' }] : []),
     // Webhooks receive the events of every organization.
     ...(isSuperAdmin ? [{ id: 'webhooks' as const, label: 'Webhooks' }] : []),
     { id: 'account', label: 'Account' },
@@ -48,7 +49,7 @@ export default function Settings() {
       <PageHeader title="Settings" description="Connections to mail servers and other systems, and your own account." />
       <Tabs tabs={tabs} value={tab} onChange={(id) => setParams({ tab: id })} />
       {tab === 'sending' && <SendingProfiles />}
-      {tab === 'mailbox' && <ReportingMailbox />}
+      {tab === 'mailbox' && canEdit && <ReportingMailbox />}
       {tab === 'webhooks' && isSuperAdmin && <Webhooks />}
       {tab === 'account' && <Account />}
     </div>
@@ -68,6 +69,7 @@ function SectionIntro({ children, action }: { children: React.ReactNode; action?
 
 function SendingProfiles() {
   const { data: profiles, error, loading, reload } = useLoad(smtpApi.list, [] as SendingProfile[])
+  const { canEdit } = useAuth()
   const [editing, setEditing] = useState<SendingProfile | 'new' | null>(null)
   const [deleting, setDeleting] = useState<SendingProfile | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -90,7 +92,7 @@ function SendingProfiles() {
 
   return (
     <div className="space-y-4">
-      <SectionIntro action={<Button onClick={() => setEditing('new')}>Add sending profile</Button>}>
+      <SectionIntro action={canEdit && <Button onClick={() => setEditing('new')}>Add sending profile</Button>}>
         A sending profile is the SMTP server and sender address a campaign&apos;s emails go out through.
       </SectionIntro>
       {error && <Alert>{error}</Alert>}
@@ -98,7 +100,7 @@ function SendingProfiles() {
         <EmptyState
           title="No sending profile yet"
           text="Without one, no campaign can send email. You need the SMTP host, port and, usually, a login."
-          action={<Button onClick={() => setEditing('new')}>Add sending profile</Button>}
+          action={canEdit && <Button onClick={() => setEditing('new')}>Add sending profile</Button>}
         />
       ) : (
         <Table>
@@ -119,19 +121,23 @@ function SendingProfiles() {
                 <td className="font-mono text-xs text-slate-400">{p.host}</td>
                 <td className="text-slate-400">{formatDate(p.modified_date)}</td>
                 <td className="text-right whitespace-nowrap">
-                  <Button variant="ghost" size="sm" onClick={() => setEditing(p)}>
-                    Edit
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setDeleteError(null)
-                      setDeleting(p)
-                    }}
-                  >
-                    Delete
-                  </Button>
+                  {canEdit && (
+                    <>
+                      <Button variant="ghost" size="sm" onClick={() => setEditing(p)}>
+                        Edit
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setDeleteError(null)
+                          setDeleting(p)
+                        }}
+                      >
+                        Delete
+                      </Button>
+                    </>
+                  )}
                 </td>
               </tr>
             ))}

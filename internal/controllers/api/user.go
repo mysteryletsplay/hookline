@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"github.com/hookline/hookline/internal/audit"
 	"net/http"
 	"strconv"
 
@@ -164,6 +165,7 @@ func (as *Server) Users(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 			return
 		}
+		recordIn(r, user.OrganizationId, audit.EventUserCreated, userTarget(user), map[string]any{"role": role.Slug})
 		JSONResponse(w, forViewer(user, currentUser), http.StatusOK)
 		return
 	}
@@ -232,6 +234,7 @@ func (as *Server) User(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		log.Infof("Deleted user account for %s", existingUser.Username)
+		recordIn(r, existingUser.OrganizationId, audit.EventUserDeleted, userTarget(existingUser), nil)
 		JSONResponse(w, models.Response{Success: true, Message: "User deleted Successfully!"}, http.StatusOK)
 	case "PUT":
 		ur := &userRequest{}
@@ -247,6 +250,7 @@ func (as *Server) User(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusBadRequest)
 			return
 		}
+		before := existingUser
 		existingUser.Username = ur.Username
 		// Only users with the ModifySystem permission are able to update a
 		// user's role. This prevents a privilege escalation letting users
@@ -335,6 +339,28 @@ func (as *Server) User(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 			return
+		}
+		changes := map[string]any{}
+		if before.Username != existingUser.Username {
+			changes["username"] = map[string]string{"from": before.Username, "to": existingUser.Username}
+		}
+		if before.Role.Slug != existingUser.Role.Slug {
+			changes["role"] = map[string]string{"from": before.Role.Slug, "to": existingUser.Role.Slug}
+		}
+		if before.OrganizationId != existingUser.OrganizationId {
+			changes["organization_id"] = map[string]int64{"from": before.OrganizationId, "to": existingUser.OrganizationId}
+		}
+		if before.AccountLocked != existingUser.AccountLocked {
+			changes["account_locked"] = existingUser.AccountLocked
+		}
+		if before.PasswordChangeRequired != existingUser.PasswordChangeRequired {
+			changes["password_change_required"] = existingUser.PasswordChangeRequired
+		}
+		if ur.Password != "" {
+			recordIn(r, existingUser.OrganizationId, audit.EventPasswordChanged, userTarget(existingUser), nil)
+		}
+		if len(changes) > 0 {
+			recordIn(r, existingUser.OrganizationId, audit.EventUserModified, userTarget(existingUser), changes)
 		}
 		JSONResponse(w, forViewer(existingUser, currentUser), http.StatusOK)
 	}

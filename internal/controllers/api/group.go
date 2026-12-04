@@ -102,7 +102,7 @@ func (as *Server) Group(w http.ResponseWriter, r *http.Request) {
 		g.OrganizationId = ctx.Get(r, "organization_id").(int64)
 		err = models.PutGroup(&g)
 		if err != nil {
-			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusBadRequest)
+			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, saveErrorStatus(err, http.StatusBadRequest))
 			return
 		}
 		JSONResponse(w, g, http.StatusOK)

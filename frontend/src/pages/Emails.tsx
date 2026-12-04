@@ -6,6 +6,7 @@ import { escapeHtml } from '../lib/format'
 import { Alert, Badge, Button, Checkbox, Dialog, PageHeader, Tabs } from '../components/ui'
 import { CategoryChips, Difficulty, OwnList, PreviewFrame } from '../components/libraryParts'
 import { TemplateEditor, type TemplateSeed } from '../components/TemplateEditors'
+import { useAuth } from '../context/useAuth'
 
 type TabId = 'builtin' | 'own'
 type Editing = { template: EmailTemplate | null; seed?: TemplateSeed }
@@ -15,13 +16,14 @@ export default function Emails() {
   const library = useLoad(libraryApi.list, [] as LibraryTemplate[])
   const own = useLoad(templatesApi.list, [] as EmailTemplate[])
   const [editing, setEditing] = useState<Editing | null>(null)
+  const { canEdit } = useAuth()
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Emails"
         description="The phishing emails a campaign sends. Start from a built-in template or write your own."
-        actions={<Button onClick={() => setEditing({ template: null })}>Create email</Button>}
+        actions={canEdit && <Button onClick={() => setEditing({ template: null })}>Create email</Button>}
       />
       <Tabs
         value={tab}
@@ -43,6 +45,7 @@ export default function Emails() {
       {tab === 'own' && (
         <OwnList
           kind="email"
+          readOnly={!canEdit}
           items={own.data}
           error={own.error}
           remove={templatesApi.remove}
@@ -55,7 +58,7 @@ export default function Emails() {
           onBrowse={() => setTab('builtin')}
         />
       )}
-      {editing && (
+      {editing && canEdit && (
         <TemplateEditor
           template={editing.template}
           seed={editing.seed}
@@ -151,6 +154,7 @@ function BuiltinEmailDialog({
   onAdded: () => void
   onCustomize: (seed: TemplateSeed) => void
 }) {
+  const { canEdit } = useAuth()
   const [preview, setPreview] = useState<'email' | 'followup'>('email')
   const [withPage, setWithPage] = useState(entry.has_landing_page)
   const [adding, setAdding] = useState(false)
@@ -185,7 +189,11 @@ function BuiltinEmailDialog({
       size="xl"
       onClose={onClose}
       footer={
-        result ? (
+        !canEdit ? (
+          <Button variant="secondary" onClick={onClose}>
+            Close
+          </Button>
+        ) : result ? (
           <>
             <span className="mr-auto text-sm text-emerald-300">
               Added “{result.template_name}” to your emails

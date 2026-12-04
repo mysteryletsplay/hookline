@@ -4,6 +4,7 @@ import { errorMessage, useLoad } from '../lib/useLoad'
 import { Alert, Badge, Button, Dialog, PageHeader, Tabs } from '../components/ui'
 import { OwnList, PreviewFrame, Thumbnail } from '../components/libraryParts'
 import { PageEditor, type PageSeed } from '../components/TemplateEditors'
+import { useAuth } from '../context/useAuth'
 
 type TabId = 'builtin' | 'own'
 type Editing = { page: LandingPage | null; seed?: PageSeed }
@@ -37,6 +38,7 @@ export default function LandingPages() {
   const own = useLoad(pagesApi.list, [] as LandingPage[])
   const [editing, setEditing] = useState<Editing | null>(null)
   const [open, setOpen] = useState<LibraryTemplate | null>(null)
+  const { canEdit } = useAuth()
   const builtin = library.data.filter((e) => e.has_landing_page && e.landing_page_html)
 
   return (
@@ -44,7 +46,7 @@ export default function LandingPages() {
       <PageHeader
         title="Landing pages"
         description="The page a recipient reaches after clicking the link in an email."
-        actions={<Button onClick={() => setEditing({ page: null })}>Create landing page</Button>}
+        actions={canEdit && <Button onClick={() => setEditing({ page: null })}>Create landing page</Button>}
       />
       <Tabs
         value={tab}
@@ -84,6 +86,7 @@ export default function LandingPages() {
       {tab === 'own' && (
         <OwnList
           kind="landing page"
+          readOnly={!canEdit}
           items={own.data}
           error={own.error}
           remove={pagesApi.remove}
@@ -108,7 +111,7 @@ export default function LandingPages() {
           }}
         />
       )}
-      {editing && (
+      {editing && canEdit && (
         <PageEditor
           page={editing.page}
           seed={editing.seed}
@@ -135,6 +138,7 @@ function BuiltinPageDialog({
   onAdded: () => void
   onCustomize: () => void
 }) {
+  const { canEdit } = useAuth()
   const [preview, setPreview] = useState<'page' | 'awareness'>('page')
   const [adding, setAdding] = useState(false)
   const [result, setResult] = useState<LibraryImportResult | null>(null)
@@ -167,7 +171,11 @@ function BuiltinPageDialog({
       size="xl"
       onClose={onClose}
       footer={
-        result ? (
+        !canEdit ? (
+          <Button variant="secondary" onClick={onClose}>
+            Close
+          </Button>
+        ) : result ? (
           <>
             <span className="mr-auto text-sm text-emerald-300">Added “{result.page_name}” to your landing pages.</span>
             <Button onClick={onClose}>Close</Button>

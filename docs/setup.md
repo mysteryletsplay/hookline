@@ -32,6 +32,7 @@ Edit `.env`:
 | `HOOKLINE_ENCRYPTION_KEY`                                         | 32-byte base64 AES-256-GCM key — **back this up**. Optional: leave empty to store sensitive fields in plaintext (upstream GoPhish behavior). |
 | `HOOKLINE_INITIAL_ADMIN_PASSWORD` / `HOOKLINE_INITIAL_ADMIN_API_TOKEN` | Pin the bootstrap super-admin's temporary password / API key (first run only); leave the password empty to have one generated and printed to the backend log |
 | `HOOKLINE_DB_NAME` / `HOOKLINE_DB_PATH`                           | Leave empty for SQLite in the `hookline-db` volume; see "MySQL instead of SQLite" below |
+| `HOOKLINE_AUDIT_LOG_PATH`                                         | Optional: a file path turns the audit log on, e.g. `/data/audit.log`; see "Audit log" below |
 
 > Losing `HOOKLINE_ENCRYPTION_KEY` makes all encrypted fields permanently unrecoverable — there is no
 > recovery path, by design (otherwise the key wouldn't be protecting anything). Back it up somewhere
@@ -155,10 +156,43 @@ in `./hookline.db`; `HOOKLINE_DB_NAME` / `HOOKLINE_DB_PATH` override it. The adm
 on `:3333`, the phishing server on `:8080`. Put a TLS-terminating reverse proxy in front of
 both, and do not expose port 3333 to the internet.
 
+## Audit log
+
+HookLine can keep a record of who did what: one JSON object per line
+(JSON Lines), appended to a file that only the backend's user can read
+(mode `0600`). It is off by default. Turn it on with
+`HOOKLINE_AUDIT_LOG_PATH=/data/audit.log` in `.env`, or in `config.json`:
+
+```json
+"audit_log": { "enabled": true, "path": "audit.log" }
+```
+
+Recorded are: successful and failed sign-ins (with the reason), password
+changes, API key resets, users created/changed/deleted, organizations
+created/changed/deleted, a Super Admin entering an organization, campaigns
+created/launched/completed/deleted and PDF/Excel exports.
+
+```json
+{"time":"2026-12-05T09:14:03Z","event":"campaign_exported","outcome":"success","organization_id":3,"actor":{"id":7,"username":"m.weber","role":"auditor"},"target":{"type":"campaign","id":42,"name":"Q4 Payroll"},"source_ip":"10.0.0.12","details":{"format":"pdf"}}
+```
+
+Every entry carries the `organization_id` it happened in, so the file can
+be split per customer (`jq 'select(.organization_id == 3)' audit.log`).
+Passwords, API keys and campaign results are never written to it. The file
+is instance-wide and is not readable through the dashboard or the API;
+treat it like the database. HookLine only appends: rotate it with
+`logrotate` (`copytruncate`) or ship it to your log collector. If the file
+cannot be opened at start, the backend refuses to start rather than run
+without the log you asked for.
+
+Behind the bundled nginx the `source_ip` is taken from the forwarded
+client address; without a reverse proxy it is the connecting address.
+
 ## Backups
 
 - Database volume: `hookline-db`
 - Encryption key: `HOOKLINE_ENCRYPTION_KEY` (store separately from the DB backup)
+- Audit log, if enabled: the file at `HOOKLINE_AUDIT_LOG_PATH`
 - TLS material: `certbot-conf` volume
 
 ## Upgrading an existing installation

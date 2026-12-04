@@ -31,6 +31,7 @@ THE SOFTWARE.
 */
 import (
 	"fmt"
+	"github.com/hookline/hookline/internal/audit"
 	"net/http"
 	"os"
 	"os/signal"
@@ -116,6 +117,13 @@ func main() {
 	err = log.Setup(conf.Logging)
 	if err != nil {
 		log.Fatal(err)
+	}
+
+	if err = audit.Setup(conf.AuditLog); err != nil {
+		log.Fatal(err)
+	}
+	if audit.Enabled() {
+		log.Infof("Writing the audit log to %s", conf.AuditLog.Path)
 	}
 
 	// Provide the option to disable the built-in mailer

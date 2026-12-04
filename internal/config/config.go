@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"github.com/hookline/hookline/internal/audit"
 	"os"
 
 	log "github.com/hookline/hookline/internal/logger"
@@ -37,6 +38,9 @@ type Config struct {
 	TestFlag       bool        `json:"test_flag"`
 	ContactAddress string      `json:"contact_address"`
 	Logging        *log.Config `json:"logging"`
+	// AuditLog configures the audit trail (see internal/audit). Off unless
+	// enabled.
+	AuditLog *audit.Config `json:"audit_log"`
 }
 
 // Version contains the current gophish version
@@ -50,6 +54,8 @@ const ServerName = "gophish"
 const (
 	DBNameEnvVar = "HOOKLINE_DB_NAME"
 	DBPathEnvVar = "HOOKLINE_DB_PATH"
+	// AuditLogPathEnvVar turns the audit log on and names its file.
+	AuditLogPathEnvVar = "HOOKLINE_AUDIT_LOG_PATH"
 )
 
 // LoadConfig loads the configuration from the specified filepath
@@ -75,6 +81,9 @@ func LoadConfig(filepath string) (*Config, error) {
 	}
 	if path := os.Getenv(DBPathEnvVar); path != "" {
 		config.DBPath = path
+	}
+	if path := os.Getenv(AuditLogPathEnvVar); path != "" {
+		config.AuditLog = &audit.Config{Enabled: true, Path: path}
 	}
 	// Choosing the migrations directory based on the database used.
 	// The migration files live in the migrations/ directory of the dialect.

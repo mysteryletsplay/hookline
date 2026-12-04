@@ -9,7 +9,7 @@ certain resources, layered on top of a multi-tenant hierarchy:
 	Organization  →  User(s)
 	Organization  →  Campaign(s) / Group(s) / Template(s) / Page(s) / Sending Profile(s)
 
-Every user belongs to exactly one Organization. Three roles exist:
+Every user belongs to exactly one Organization. Four roles exist:
 
 * Super Admin - Global role. Can manage ALL organizations (create, rename,
   delete) and, within any of them, everything an Org Admin can do. Super
@@ -22,6 +22,10 @@ Every user belongs to exactly one Organization. Three roles exist:
   than instance-global.
 * User        - Can create, manage, and view their own objects and
   campaigns only (unchanged from upstream GoPhish).
+
+* Auditor     - Read-only. Can view the campaigns, results, reports and
+  exports of the user's own Organization, and change nothing but the own
+  password. Sending-profile and mailbox credentials are not shown.
 
 Each role maps to one or more permissions, making it easy to add more granular
 permissions over time.
@@ -56,6 +60,11 @@ const (
 	// RoleUser is used for standard HookLine users. Users with this role can
 	// create, manage, and view their own objects and campaigns.
 	RoleUser = "user"
+
+	// RoleAuditor is used for read-only accounts. Users with this role can
+	// view the campaigns, results and reports of their own organization and
+	// change nothing: the role holds view_objects only.
+	RoleAuditor = "auditor"
 
 	// PermissionManageOrganizations determines if a role can create, modify,
 	// or delete organizations, and act across organizations it does not

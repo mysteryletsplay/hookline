@@ -130,7 +130,7 @@ func PostTemplate(t *Template) error {
 	if err := resolveOrganization(&t.OrganizationId, t.UserId); err != nil {
 		return err
 	}
-	err := db.Save(t).Error
+	err := nameConflict(db.Save(t).Error)
 	if err != nil {
 		log.Error(err)
 		return err
@@ -173,7 +173,7 @@ func PutTemplate(t *Template) error {
 	}
 
 	// Save final template
-	err = db.Where("id=?", t.Id).Save(t).Error
+	err = nameConflict(db.Where("id=?", t.Id).Save(t).Error)
 	if err != nil {
 		log.Error(err)
 		return err
