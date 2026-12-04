@@ -51,4 +51,9 @@ License.
 
 Ported parts (this list grows with each upgrade phase):
 
-- _None yet — the list is filled in as the ports land._
+- `internal/dialer`: the deny list used with `allowed_internal_hosts` no
+  longer matches every IPv4 and IPv6 address.
+- `internal/controllers/api/user.go`: a user cannot clear the lock or the
+  forced password change on their own account.
+- CI layout: separate `gofmt`, `golangci-lint` and `govulncheck` jobs, and
+  the `errcheck` exclusions in `.golangci.yml`.

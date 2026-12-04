@@ -3,6 +3,7 @@ package mailer
 import (
 	"context"
 	"fmt"
+	"github.com/hookline/hookline/internal/safe"
 	"io"
 	"net/textproto"
 
@@ -86,14 +87,14 @@ func (mw *MailWorker) Start(ctx context.Context) {
 			if len(ms) == 0 {
 				continue
 			}
-			go func(ctx context.Context, ms []Mail) {
+			safe.Go("mail delivery", func() {
 				dialer, err := ms[0].GetDialer()
 				if err != nil {
 					errorMail(err, ms)
 					return
 				}
 				sendMail(ctx, dialer, ms)
-			}(ctx, ms)
+			})
 		}
 	}
 }
@@ -103,11 +104,19 @@ func (mw *MailWorker) Queue(ms []Mail) {
 	mw.queue <- ms
 }
 
+// logIfErr records an error of a step that cannot be retried or reported any
+// other way, such as storing the outcome of a mail.
+func logIfErr(err error) {
+	if err != nil {
+		log.Error(err)
+	}
+}
+
 // errorMail is a helper to handle erroring out a slice of Mail instances
 // in the case that an unrecoverable error occurs.
 func errorMail(err error, ms []Mail) {
 	for _, m := range ms {
-		m.Error(err)
+		logIfErr(m.Error(err))
 	}
 }
 
@@ -123,7 +132,6 @@ func dialHost(ctx context.Context, dialer Dialer) (Sender, error) {
 		case <-ctx.Done():
 			return nil, nil
 		default:
-			break
 		}
 		sender, err = dialer.Dial()
 		if err == nil {
@@ -157,19 +165,18 @@ func sendMail(ctx context.Context, dialer Dialer, ms []Mail) {
 		case <-ctx.Done():
 			return
 		default:
-			break
 		}
 		message.Reset()
 		err = m.Generate(message)
 		if err != nil {
 			log.Warn(err)
-			m.Error(err)
+			logIfErr(m.Error(err))
 			continue
 		}
 
 		smtp_from, err := m.GetSmtpFrom()
 		if err != nil {
-			m.Error(err)
+			logIfErr(m.Error(err))
 			continue
 		}
 
@@ -185,8 +192,8 @@ func sendMail(ctx context.Context, dialer Dialer, ms []Mail) {
 						"code":  te.Code,
 						"email": message.GetHeader("To")[0],
 					}).Warn(err)
-					m.Backoff(err)
-					sender.Reset()
+					logIfErr(m.Backoff(err))
+					logIfErr(sender.Reset())
 					continue
 				// Otherwise, if it's a permanent error, we shouldn't backoff this message,
 				// since the RFC specifies that running the same commands won't work next time.
@@ -196,8 +203,8 @@ func sendMail(ctx context.Context, dialer Dialer, ms []Mail) {
 						"code":  te.Code,
 						"email": message.GetHeader("To")[0],
 					}).Warn(err)
-					m.Error(err)
-					sender.Reset()
+					logIfErr(m.Error(err))
+					logIfErr(sender.Reset())
 					continue
 				// If something else happened, let's just error out and reset the
 				// sender
@@ -206,8 +213,8 @@ func sendMail(ctx context.Context, dialer Dialer, ms []Mail) {
 						"code":  "unknown",
 						"email": message.GetHeader("To")[0],
 					}).Warn(err)
-					m.Error(err)
-					sender.Reset()
+					logIfErr(m.Error(err))
+					logIfErr(sender.Reset())
 					continue
 				}
 			} else {
@@ -223,7 +230,7 @@ func sendMail(ctx context.Context, dialer Dialer, ms []Mail) {
 					errorMail(err, ms[i:])
 					break
 				}
-				m.Backoff(origErr)
+				logIfErr(m.Backoff(origErr))
 				continue
 			}
 		}
@@ -232,6 +239,6 @@ func sendMail(ctx context.Context, dialer Dialer, ms []Mail) {
 			"envelope_from": message.GetHeader("From")[0],
 			"email":         message.GetHeader("To")[0],
 		}).Info("Email sent")
-		m.Success()
+		logIfErr(m.Success())
 	}
 }

@@ -18,8 +18,8 @@ var DefaultDialer = &RestrictedDialer{}
 
 // SetAllowedHosts sets the list of allowed hosts or IP ranges for the default
 // dialer.
-func SetAllowedHosts(allowed []string) {
-	DefaultDialer.SetAllowedHosts(allowed)
+func SetAllowedHosts(allowed []string) error {
+	return DefaultDialer.SetAllowedHosts(allowed)
 }
 
 // AllowedHosts returns the configured hosts that are allowed for the dialer.
@@ -87,6 +87,19 @@ var defaultDeny = []string{
 
 // allInternal represents all internal hosts such that the only connections
 // allowed are external ones.
+//
+// Two entries are intentionally NOT here, both because they'd match far
+// more than intended:
+//   - "::/0" (default route) would deny all of IPv6, not just internal
+//     ranges.
+//   - "::ffff:0:0/96" (IPv4-mapped IPv6) would deny all of IPv4 too: Go's
+//     net.ParseIP represents every parsed IPv4 address internally as a
+//     16-byte IPv4-in-IPv6 value, so this range matches plain external
+//     IPv4 addresses like 1.1.1.1 just as much as it matches an actual
+//     IPv4-mapped IPv6 literal. An IPv4-mapped literal for an internal
+//     address is still denied, because it matches the IPv4 ranges above.
+//
+// Ported from Gophish-NG.
 var allInternal = []string{
 	"0.0.0.0/8",
 	"127.0.0.0/8",        // IPv4 loopback
@@ -101,25 +114,18 @@ var allInternal = []string{
 	"224.0.0.0/4",        // Multicast
 	"240.0.0.0/4",        // Reserved
 	"255.255.255.255/32", // Broadcast
-	"::/0",               // Default route
 	"::/128",             // Unspecified address
 	"::1/128",            // IPv6 loopback
-	"::ffff:0:0/96",      // IPv4 mapped addresses.
-	"::ffff:0:0:0/96",    // IPv4 translated addresses.
+	"64:ff9b::/96",       // RFC6052 IPv4/IPv6 translation (well-known prefix)
 	"fe80::/10",          // IPv6 link-local
 	"fc00::/7",           // IPv6 unique local addr
 }
 
 type dialControl = func(network, address string, c syscall.RawConn) error
 
-type restrictedDialer struct {
-	*net.Dialer
-	allowed []string
-}
-
 func restrictedControl(allowed []*net.IPNet) dialControl {
 	return func(network string, address string, conn syscall.RawConn) error {
-		if !(network == "tcp4" || network == "tcp6") {
+		if network != "tcp4" && network != "tcp6" {
 			return fmt.Errorf("%s is not a safe network type", network)
 		}
 

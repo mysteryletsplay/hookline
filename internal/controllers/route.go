@@ -42,7 +42,6 @@ type AdminServer struct {
 }
 
 var defaultTLSConfig = &tls.Config{
-	PreferServerCipherSuites: true,
 	CurvePreferences: []tls.CurveID{
 		tls.X25519,
 		tls.CurveP256,
@@ -152,10 +151,15 @@ func (as *AdminServer) registerRoutes() {
 	if len(csrfKey) == 0 {
 		csrfKey = []byte(auth.GenerateSecureKey(auth.APIKeyLength))
 	}
+	// csrf.TrustedOrigins is deliberately not used: it accepts a trusted
+	// origin over plain HTTP as well (GO-2025-3884, no fixed release), and
+	// the legacy pages this protects are only ever served same-origin.
+	if len(as.config.TrustedOrigins) > 0 {
+		log.Warn("admin_server.trusted_origins is no longer used and is ignored")
+	}
 	csrfHandler := csrf.Protect(csrfKey,
 		csrf.FieldName("csrf_token"),
-		csrf.Secure(as.config.UseTLS),
-		csrf.TrustedOrigins(as.config.TrustedOrigins))
+		csrf.Secure(as.config.UseTLS))
 	adminHandler := csrfHandler(router)
 	if !as.config.UseTLS {
 		// gorilla/csrf treats every request as HTTPS unless told otherwise,
@@ -257,14 +261,14 @@ func (as *AdminServer) SendingProfiles(w http.ResponseWriter, r *http.Request) {
 
 // Settings handles the changing of settings
 func (as *AdminServer) Settings(w http.ResponseWriter, r *http.Request) {
-	switch {
-	case r.Method == "GET":
+	switch r.Method {
+	case "GET":
 		params := newTemplateParams(r)
 		params.Title = "Settings"
 		session := ctx.Get(r, "session").(*sessions.Session)
 		session.Save(r, w)
 		getTemplate(w, "settings").ExecuteTemplate(w, "base", params)
-	case r.Method == "POST":
+	case "POST":
 		u := ctx.Get(r, "user").(models.User)
 		currentPw := r.FormValue("current_password")
 		newPassword := r.FormValue("new_password")
@@ -384,8 +388,8 @@ func (as *AdminServer) Login(w http.ResponseWriter, r *http.Request) {
 		Token   string
 	}{Title: "Login", Token: csrf.Token(r)}
 	session := ctx.Get(r, "session").(*sessions.Session)
-	switch {
-	case r.Method == "GET":
+	switch r.Method {
+	case "GET":
 		params.Flashes = session.Flashes()
 		session.Save(r, w)
 		templates := template.New("template")
@@ -394,7 +398,7 @@ func (as *AdminServer) Login(w http.ResponseWriter, r *http.Request) {
 			log.Error(err)
 		}
 		template.Must(templates, err).ExecuteTemplate(w, "base", params)
-	case r.Method == "POST":
+	case "POST":
 		// Find the user with the provided username
 		username, password := r.FormValue("username"), r.FormValue("password")
 		u, err := models.GetUserByUsername(username)
@@ -458,13 +462,13 @@ func (as *AdminServer) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	params := newTemplateParams(r)
 	params.Title = "Reset Password"
-	switch {
-	case r.Method == http.MethodGet:
+	switch r.Method {
+	case http.MethodGet:
 		params.Flashes = session.Flashes()
 		session.Save(r, w)
 		getTemplate(w, "reset_password").ExecuteTemplate(w, "base", params)
 		return
-	case r.Method == http.MethodPost:
+	case http.MethodPost:
 		newPassword := r.FormValue("password")
 		confirmPassword := r.FormValue("confirm_password")
 		newHash, err := auth.ValidatePasswordChange(u.Hash, newPassword, confirmPassword)

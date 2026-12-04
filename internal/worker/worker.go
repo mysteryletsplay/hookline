@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"github.com/hookline/hookline/internal/safe"
 	"time"
 
 	log "github.com/hookline/hookline/internal/logger"
@@ -75,13 +76,15 @@ func (w *DefaultWorker) processCampaigns(t time.Time) error {
 			}
 			campaignCache[c.Id] = c
 		}
-		m.CacheCampaign(&c)
+		if err := m.CacheCampaign(&c); err != nil {
+			return err
+		}
 		msg[m.CampaignId] = append(msg[m.CampaignId], m)
 	}
 
 	// Next, we process each group of maillogs in parallel
 	for cid, msc := range msg {
-		go func(cid int64, msc []mailer.Mail) {
+		safe.Go("campaign mail queueing", func() {
 			c := campaignCache[cid]
 			if c.Status == models.CampaignQueued {
 				err := c.UpdateStatus(models.CampaignInProgress)
@@ -94,7 +97,7 @@ func (w *DefaultWorker) processCampaigns(t time.Time) error {
 				"num_emails": len(msc),
 			}).Info("Sending emails to mailer for processing")
 			w.mailer.Queue(msc)
-		}(cid, msc)
+		})
 	}
 	return nil
 }
@@ -105,7 +108,9 @@ func (w *DefaultWorker) Start() {
 	log.Info("Background Worker Started Successfully - Waiting for Campaigns")
 	go w.mailer.Start(context.Background())
 	for t := range time.Tick(1 * time.Minute) {
-		err := w.processCampaigns(t)
+		var err error
+		// A panic while processing one tick must not stop the polling loop.
+		safe.Do("campaign processing", func() { err = w.processCampaigns(t) })
 		if err != nil {
 			log.Error(err)
 			continue
@@ -120,7 +125,10 @@ func (w *DefaultWorker) LaunchCampaign(c models.Campaign) {
 		log.Error(err)
 		return
 	}
-	models.LockMailLogs(ms, true)
+	if err := models.LockMailLogs(ms, true); err != nil {
+		log.Error(err)
+		return
+	}
 	// This is required since you cannot pass a slice of values
 	// that implements an interface as a slice of that interface.
 	mailEntries := []mailer.Mail{}
@@ -134,7 +142,9 @@ func (w *DefaultWorker) LaunchCampaign(c models.Campaign) {
 		// Only send the emails scheduled to be sent for the past minute to
 		// respect the campaign scheduling options
 		if m.SendDate.After(currentTime) {
-			m.Unlock()
+			if err := m.Unlock(); err != nil {
+				log.Error(err)
+			}
 			continue
 		}
 		err = m.CacheCampaign(&campaignMailCtx)

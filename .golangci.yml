@@ -1,0 +1,56 @@
+version: "2"
+linters:
+  settings:
+    errcheck:
+      # Ignoring the error of a Close() on something that was only read is
+      # the usual Go idiom: nothing can be lost by it. This deliberately does
+      # not cover files or archives opened for writing.
+      exclude-functions:
+        - (io.Closer).Close
+        - (*github.com/oschwald/maxminddb-golang.Reader).Close
+        - (*mime/multipart.Part).Close
+        - (github.com/hookline/hookline/internal/mailer.Sender).Close
+        - (*github.com/emersion/go-imap/client.Client).Logout
+        # Writing a response: when it fails the client is gone, and there
+        # is nobody left to report the error to.
+        - (net/http.ResponseWriter).Write
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - (*html/template.Template).ExecuteTemplate
+        - (*html/template.Template).Execute
+        - (*text/template.Template).Execute
+        - (*encoding/json.Encoder).Encode
+        # The session is a signed cookie; a failed Save shows up as the
+        # user not being logged in.
+        - (*github.com/gorilla/sessions.Session).Save
+        # Building a workbook in memory: these only fail for an invalid
+        # cell or sheet name, which are constants here. Writing the
+        # workbook out is checked.
+        - (*github.com/xuri/excelize/v2.File).SetCellValue
+        - (*github.com/xuri/excelize/v2.File).SetSheetName
+        - (*github.com/xuri/excelize/v2.File).Close
+    staticcheck:
+      checks:
+        # golangci-lint's defaults ...
+        - all
+        - -ST1000
+        - -ST1003
+        - -ST1016
+        - -ST1020
+        - -ST1021
+        - -ST1022
+        # ... plus ST1005 (error strings start lower case): several errors
+        # are shown to the operator as they are, as full sentences.
+        - -ST1005
+  exclusions:
+    rules:
+      # Tests fail on the assertion that follows; an unchecked setup error
+      # shows up there.
+      - path: _test\.go
+        linters:
+          - errcheck
+
+issues:
+  # Report everything at once instead of the first few of each kind.
+  max-issues-per-linter: 0
+  max-same-issues: 0

@@ -31,7 +31,6 @@ THE SOFTWARE.
 */
 import (
 	"fmt"
-	"io/ioutil"
 	"net/http"
 	"os"
 	"os/signal"
@@ -64,7 +63,7 @@ var (
 	// serverCmd is the default command: it's what runs when hookline is
 	// invoked with no subcommand, e.g. `hookline --mode=admin`, which is how
 	// the Docker image and every pre-existing deployment starts it.
-	serverCmd = kingpin.Command("server", "Run the HookLine admin and/or phishing server (default).").Default()
+	_ = kingpin.Command("server", "Run the HookLine admin and/or phishing server (default).").Default()
 
 	generateKeyCmd = kingpin.Command("generate-key", "Generate a new HOOKLINE_ENCRYPTION_KEY and exit.")
 
@@ -74,7 +73,7 @@ var (
 
 func main() {
 	// Load the version
-	version, err := ioutil.ReadFile("./VERSION")
+	version, err := os.ReadFile("./VERSION")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -107,7 +106,9 @@ func main() {
 
 	// Configure our various upstream clients to make sure that we restrict
 	// outbound connections as needed.
-	dialer.SetAllowedHosts(conf.AdminConf.AllowedInternalHosts)
+	if err := dialer.SetAllowedHosts(conf.AdminConf.AllowedInternalHosts); err != nil {
+		log.Fatal(err)
+	}
 	webhook.SetTransport(&http.Transport{
 		DialContext: dialer.Dialer().DialContext,
 	})
@@ -146,7 +147,9 @@ func main() {
 	imapMonitor := imap.NewMonitor()
 	if *mode == "admin" || *mode == "all" {
 		go adminServer.Start()
-		go imapMonitor.Start()
+		if err := imapMonitor.Start(); err != nil {
+			log.Fatal(err)
+		}
 	}
 	if *mode == "phish" || *mode == "all" {
 		go phishServer.Start()
@@ -158,11 +161,11 @@ func main() {
 	<-c
 	log.Info("CTRL+C Received... Gracefully shutting down servers")
 	if *mode == modeAdmin || *mode == modeAll {
-		adminServer.Shutdown()
-		imapMonitor.Shutdown()
+		logShutdown(adminServer.Shutdown())
+		logShutdown(imapMonitor.Shutdown())
 	}
 	if *mode == modePhish || *mode == modeAll {
-		phishServer.Shutdown()
+		logShutdown(phishServer.Shutdown())
 	}
 
 }
@@ -214,5 +217,12 @@ func runMigrateEncryption(configPath string, dryRun bool) {
 	fmt.Printf("%s %d campaign event(s) (%d already encrypted or empty)\n", verb, report.EventsEncrypted, report.EventsSkipped)
 	if dryRun {
 		fmt.Println("Dry run: no changes were made. Re-run without --dry-run to apply.")
+	}
+}
+
+// logShutdown records a component that did not stop cleanly.
+func logShutdown(err error) {
+	if err != nil {
+		log.Error(err)
 	}
 }

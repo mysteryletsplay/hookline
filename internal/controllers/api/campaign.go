@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/hookline/hookline/internal/safe"
 	"net/http"
 	"strconv"
 
@@ -36,8 +37,8 @@ func withoutSMTPSecret(c models.Campaign) models.Campaign {
 // Campaigns belong to an organization: the listing holds every campaign of
 // the organization the caller works in (see mid.OrganizationHeader).
 func (as *Server) Campaigns(w http.ResponseWriter, r *http.Request) {
-	switch {
-	case r.Method == "GET":
+	switch r.Method {
+	case "GET":
 		cs, err := models.GetCampaigns(campaignScope(r))
 		if err != nil {
 			log.Error(err)
@@ -47,7 +48,7 @@ func (as *Server) Campaigns(w http.ResponseWriter, r *http.Request) {
 		}
 		JSONResponse(w, cs, http.StatusOK)
 	//POST: Create a new campaign and return it as JSON
-	case r.Method == "POST":
+	case "POST":
 		c := models.Campaign{}
 		// Put the request into a campaign
 		err := json.NewDecoder(r.Body).Decode(&c)
@@ -64,7 +65,7 @@ func (as *Server) Campaigns(w http.ResponseWriter, r *http.Request) {
 		// If the campaign is scheduled to launch immediately, send it to the worker.
 		// Otherwise, the worker will pick it up at the scheduled time
 		if c.Status == models.CampaignInProgress {
-			go as.worker.LaunchCampaign(c)
+			safe.Go("campaign launch", func() { as.worker.LaunchCampaign(c) })
 		}
 		JSONResponse(w, withoutSMTPSecret(c), http.StatusCreated)
 	}
@@ -73,8 +74,8 @@ func (as *Server) Campaigns(w http.ResponseWriter, r *http.Request) {
 // CampaignsSummary returns the summary of every campaign of the
 // organization the caller works in.
 func (as *Server) CampaignsSummary(w http.ResponseWriter, r *http.Request) {
-	switch {
-	case r.Method == "GET":
+	switch r.Method {
+	case "GET":
 		cs, err := models.GetCampaignSummaries(campaignScope(r))
 		if err != nil {
 			log.Error(err)
@@ -96,10 +97,10 @@ func (as *Server) Campaign(w http.ResponseWriter, r *http.Request) {
 		JSONResponse(w, models.Response{Success: false, Message: "Campaign not found"}, http.StatusNotFound)
 		return
 	}
-	switch {
-	case r.Method == "GET":
+	switch r.Method {
+	case "GET":
 		JSONResponse(w, withoutSMTPSecret(c), http.StatusOK)
-	case r.Method == "DELETE":
+	case "DELETE":
 		err = models.DeleteCampaign(id)
 		if err != nil {
 			JSONResponse(w, models.Response{Success: false, Message: "Error deleting campaign"}, http.StatusInternalServerError)
@@ -130,8 +131,8 @@ func (as *Server) CampaignResults(w http.ResponseWriter, r *http.Request) {
 func (as *Server) CampaignSummary(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	id, _ := strconv.ParseInt(vars["id"], 0, 64)
-	switch {
-	case r.Method == "GET":
+	switch r.Method {
+	case "GET":
 		cs, err := models.GetCampaignSummary(id, campaignScope(r))
 		if err != nil {
 			if err == gorm.ErrRecordNotFound {
@@ -151,8 +152,8 @@ func (as *Server) CampaignSummary(w http.ResponseWriter, r *http.Request) {
 func (as *Server) CampaignComplete(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	id, _ := strconv.ParseInt(vars["id"], 0, 64)
-	switch {
-	case r.Method == "GET":
+	switch r.Method {
+	case "GET":
 		err := models.CompleteCampaign(id, campaignScope(r))
 		if err != nil {
 			JSONResponse(w, models.Response{Success: false, Message: "Error completing campaign"}, http.StatusInternalServerError)
@@ -167,8 +168,8 @@ func (as *Server) CampaignComplete(w http.ResponseWriter, r *http.Request) {
 func (as *Server) CampaignPositionStats(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	id, _ := strconv.ParseInt(vars["id"], 0, 64)
-	switch {
-	case r.Method == "GET":
+	switch r.Method {
+	case "GET":
 		ps, err := models.GetCampaignStatsByPosition(id, campaignScope(r))
 		if err != nil {
 			if err == gorm.ErrRecordNotFound {
@@ -263,8 +264,8 @@ func (as *Server) CampaignExportExcel(w http.ResponseWriter, r *http.Request) {
 // campaign the current user has run, given an ?email= query parameter.
 // This powers the per-recipient drill-down in the reporting UI.
 func (as *Server) RecipientHistory(w http.ResponseWriter, r *http.Request) {
-	switch {
-	case r.Method == "GET":
+	switch r.Method {
+	case "GET":
 		email := r.URL.Query().Get("email")
 		if email == "" {
 			JSONResponse(w, models.Response{Success: false, Message: "email is required"}, http.StatusBadRequest)

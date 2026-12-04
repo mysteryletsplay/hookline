@@ -196,16 +196,16 @@ func resetForTesting() {
 func SetKeyForTesting(key string) (restore func()) {
 	prev, had := os.LookupEnv(KeyEnvVar)
 	if key == "" {
-		os.Unsetenv(KeyEnvVar)
+		_ = os.Unsetenv(KeyEnvVar)
 	} else {
-		os.Setenv(KeyEnvVar, key)
+		_ = os.Setenv(KeyEnvVar, key)
 	}
 	resetForTesting()
 	return func() {
 		if had {
-			os.Setenv(KeyEnvVar, prev)
+			_ = os.Setenv(KeyEnvVar, prev)
 		} else {
-			os.Unsetenv(KeyEnvVar)
+			_ = os.Unsetenv(KeyEnvVar)
 		}
 		resetForTesting()
 	}

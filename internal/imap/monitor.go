@@ -9,6 +9,7 @@ package imap
 import (
 	"bytes"
 	"context"
+	"github.com/hookline/hookline/internal/safe"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -24,7 +25,7 @@ import (
 // Pattern for GoPhish emails e.g ?rid=AbC1234
 // We include the optional quoted-printable 3D at the front, just in case decoding fails. e.g ?rid=3DAbC1234
 // We also include alternative URL encoded representations of '=' and '?' to handle Microsoft ATP URLs e.g %3Frid%3DAbC1234
-var goPhishRegex = regexp.MustCompile("((\\?|%3F)rid(=|%3D)(3D)?([A-Za-z0-9]{7}))")
+var goPhishRegex = regexp.MustCompile(`((\?|%3F)rid(=|%3D)(3D)?([A-Za-z0-9]{7}))`)
 
 // Monitor is a worker that monitors IMAP servers for reported campaign emails
 type Monitor struct {
@@ -51,7 +52,8 @@ func (im *Monitor) start(ctx context.Context) {
 				if _, ok := usermap[dbuser.Id]; !ok { // If we don't currently have a running Go routine for this user, start one.
 					log.Info("Starting new IMAP monitor for user ", dbuser.Username)
 					usermap[dbuser.Id] = 1
-					go monitor(dbuser.Id, ctx)
+					uid := dbuser.Id
+					safe.Go("IMAP monitor", func() { monitor(uid, ctx) })
 				}
 			}
 			time.Sleep(10 * time.Second) // Every ten seconds we check if a new user has been created
@@ -134,7 +136,9 @@ func checkForNewEmails(im models.IMAP) {
 		return
 	}
 	// Update last_succesful_login here via im.Host
-	err = models.SuccessfulLogin(&im)
+	if err = models.SuccessfulLogin(&im); err != nil {
+		log.Error(err)
+	}
 
 	if len(msgs) > 0 {
 		log.Debugf("%d new emails for %s", len(msgs), im.Username)
@@ -143,7 +147,7 @@ func checkForNewEmails(im models.IMAP) {
 		for _, m := range msgs {
 			// Check if sender is from company's domain, if enabled. TODO: Make this an IMAP filter
 			if im.RestrictDomain != "" { // e.g domainResitct = widgets.com
-				splitEmail := strings.Split(m.Email.From, "@")
+				splitEmail := strings.Split(m.From, "@")
 				senderDomain := splitEmail[len(splitEmail)-1]
 				if senderDomain != im.RestrictDomain {
 					log.Debug("Ignoring email as not from company domain: ", senderDomain)
@@ -154,15 +158,15 @@ func checkForNewEmails(im models.IMAP) {
 			rids, err := matchEmail(m.Email) // Search email Text, HTML, and each attachment for rid parameters
 
 			if err != nil {
-				log.Errorf("Error searching email for rids from user '%s': %s", m.Email.From, err.Error())
+				log.Errorf("Error searching email for rids from user '%s': %s", m.From, err.Error())
 				continue
 			}
 			if len(rids) < 1 {
 				// In the future this should be an alert in Gophish
-				log.Infof("User '%s' reported email with subject '%s'. This is not a GoPhish campaign; you should investigate it.", m.Email.From, m.Email.Subject)
+				log.Infof("User '%s' reported email with subject '%s'. This is not a GoPhish campaign; you should investigate it.", m.From, m.Subject)
 			}
 			for rid := range rids {
-				log.Infof("User '%s' reported email with rid %s", m.Email.From, rid)
+				log.Infof("User '%s' reported email with rid %s", m.From, rid)
 				result, err := models.GetResult(rid)
 				if err != nil {
 					log.Error("Error reporting GoPhish email with rid ", rid, ": ", err.Error())

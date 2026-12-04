@@ -86,8 +86,8 @@ func (as *Server) Users(w http.ResponseWriter, r *http.Request) {
 		JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 		return
 	}
-	switch {
-	case r.Method == "GET":
+	switch r.Method {
+	case "GET":
 		var us []models.User
 		if isSuperAdmin {
 			us, err = models.GetUsers()
@@ -103,7 +103,7 @@ func (as *Server) Users(w http.ResponseWriter, r *http.Request) {
 		}
 		JSONResponse(w, us, http.StatusOK)
 		return
-	case r.Method == "POST":
+	case "POST":
 		ur := &userRequest{}
 		err := json.NewDecoder(r.Body).Decode(ur)
 		if err != nil {
@@ -222,10 +222,10 @@ func (as *Server) User(w http.ResponseWriter, r *http.Request) {
 		JSONResponse(w, models.Response{Success: false, Message: "User not found"}, http.StatusNotFound)
 		return
 	}
-	switch {
-	case r.Method == "GET":
+	switch r.Method {
+	case "GET":
 		JSONResponse(w, forViewer(existingUser, currentUser), http.StatusOK)
-	case r.Method == "DELETE":
+	case "DELETE":
 		err = models.DeleteUser(id)
 		if err != nil {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
@@ -233,7 +233,7 @@ func (as *Server) User(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Infof("Deleted user account for %s", existingUser.Username)
 		JSONResponse(w, models.Response{Success: true, Message: "User deleted Successfully!"}, http.StatusOK)
-	case r.Method == "PUT":
+	case "PUT":
 		ur := &userRequest{}
 		err = json.NewDecoder(r.Body).Decode(ur)
 		if err != nil {
@@ -252,6 +252,19 @@ func (as *Server) User(w http.ResponseWriter, r *http.Request) {
 		// user's role. This prevents a privilege escalation letting users
 		// upgrade their own account.
 		if !hasSystem && ur.Role != existingUser.Role.Slug {
+			JSONResponse(w, models.Response{Success: false, Message: ErrInsufficientPermission.Error()}, http.StatusBadRequest)
+			return
+		}
+		// The same goes for the lock and the forced password change: without
+		// this, a user could clear either flag on their own record with
+		// their API key. Ported from Gophish-NG, with one difference:
+		// setting a new password is what the forced change asks for, so
+		// that request may clear the flag.
+		changesPasswordFlag := ur.PasswordChangeRequired != existingUser.PasswordChangeRequired
+		if changesPasswordFlag && !ur.PasswordChangeRequired && ur.Password != "" {
+			changesPasswordFlag = false
+		}
+		if !hasSystem && (ur.AccountLocked != existingUser.AccountLocked || changesPasswordFlag) {
 			JSONResponse(w, models.Response{Success: false, Message: ErrInsufficientPermission.Error()}, http.StatusBadRequest)
 			return
 		}
