@@ -23,17 +23,21 @@ type mmGeoPoint struct {
 // Result contains the fields for a result object,
 // which is a representation of a target in a campaign.
 type Result struct {
-	Id           int64     `json:"-"`
-	CampaignId   int64     `json:"-"`
-	UserId       int64     `json:"-"`
-	RId          string    `json:"id"`
-	Status       string    `json:"status" gorm:"not null"`
-	IP           string    `json:"ip"`
-	Latitude     float64   `json:"latitude"`
-	Longitude    float64   `json:"longitude"`
-	SendDate     time.Time `json:"send_date"`
-	Reported     bool      `json:"reported" gorm:"not null"`
-	ModifiedDate time.Time `json:"modified_date"`
+	Id         int64     `json:"-"`
+	CampaignId int64     `json:"-"`
+	UserId     int64     `json:"-"`
+	RId        string    `json:"id"`
+	Status     string    `json:"status" gorm:"not null"`
+	IP         string    `json:"ip"`
+	Latitude   float64   `json:"latitude"`
+	Longitude  float64   `json:"longitude"`
+	SendDate   time.Time `json:"send_date"`
+	Reported   bool      `json:"reported" gorm:"not null"`
+	// AttachmentOpened is set once a tracking picture in an attachment of
+	// the email was loaded. Like Reported it stands beside the status: the
+	// recipient may also have clicked.
+	AttachmentOpened bool      `json:"attachment_opened" gorm:"column:attachment_opened;not null"`
+	ModifiedDate     time.Time `json:"modified_date"`
 	BaseRecipient
 }
 
@@ -132,6 +136,23 @@ func (r *Result) HandleFormSubmit(details EventDetails) error {
 		return err
 	}
 	r.Status = EventDataSubmit
+	r.ModifiedDate = event.Time
+	return db.Save(r).Error
+}
+
+// HandleAttachmentOpened updates a Result in the case where a tracking
+// picture in an attachment of the email was loaded. Whoever opened the
+// attachment also opened the email, so a result that is only "sent" moves
+// on to opened; a click or a submission stays the furthest step.
+func (r *Result) HandleAttachmentOpened(details EventDetails) error {
+	event, err := r.createEvent(EventAttachmentOpened, details)
+	if err != nil {
+		return err
+	}
+	r.AttachmentOpened = true
+	if r.Status != EventClicked && r.Status != EventDataSubmit {
+		r.Status = EventOpened
+	}
 	r.ModifiedDate = event.Time
 	return db.Save(r).Error
 }

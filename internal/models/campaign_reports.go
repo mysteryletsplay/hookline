@@ -61,12 +61,15 @@ func GetCampaignStatsByPosition(id int64, oid int64) ([]PositionStats, error) {
 // used to show that recipient's history across every campaign the current
 // user has run against them.
 type RecipientHistoryEntry struct {
-	CampaignId   int64     `json:"campaign_id"`
-	CampaignName string    `json:"campaign_name"`
-	Status       string    `json:"status"`
-	Reported     bool      `json:"reported"`
-	SendDate     time.Time `json:"send_date"`
-	ModifiedDate time.Time `json:"modified_date"`
+	CampaignId   int64  `json:"campaign_id"`
+	CampaignName string `json:"campaign_name"`
+	Status       string `json:"status"`
+	Reported     bool   `json:"reported"`
+	// AttachmentOpened is set when the recipient opened an attachment of
+	// the email (see Result.AttachmentOpened).
+	AttachmentOpened bool      `json:"attachment_opened"`
+	SendDate         time.Time `json:"send_date"`
+	ModifiedDate     time.Time `json:"modified_date"`
 }
 
 // GetRecipientHistory returns every result recorded for the given email
@@ -76,7 +79,7 @@ type RecipientHistoryEntry struct {
 func GetRecipientHistory(email string, oid int64) ([]RecipientHistoryEntry, error) {
 	entries := []RecipientHistoryEntry{}
 	err := db.Table("results").
-		Select("results.campaign_id as campaign_id, campaigns.name as campaign_name, results.status, results.reported, results.send_date, results.modified_date").
+		Select("results.campaign_id as campaign_id, campaigns.name as campaign_name, results.status, results.reported, results.attachment_opened, results.send_date, results.modified_date").
 		Joins("JOIN campaigns ON campaigns.id = results.campaign_id").
 		Where("campaigns.organization_id = ? AND results.email = ?", oid, email).
 		Order("results.send_date desc").

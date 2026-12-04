@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/base64"
+	"encoding/xml"
+	"fmt"
 	"io"
 	"net/url"
 	"path/filepath"
@@ -24,6 +26,13 @@ type Attachment struct {
 
 // Validate ensures that the provided attachment uses the supported template variables correctly.
 func (a Attachment) Validate() error {
+	data, err := base64.StdEncoding.DecodeString(a.Content)
+	if err != nil {
+		return attachmentError("the content of %q is not valid base64", a.Name)
+	}
+	if err := checkAttachment(a.Name, data); err != nil {
+		return fmt.Errorf("%s: %w", a.Name, err)
+	}
 	vc := ValidationContext{
 		FromAddress: "foo@bar.com",
 		BaseURL:     "http://example.com",
@@ -58,11 +67,12 @@ func (a *Attachment) ApplyTemplate(ptx PhishingTemplateContext) (io.Reader, erro
 	// Decided to use the file extension rather than the content type, as there seems to be quite
 	//  a bit of variability with types. e.g sometimes a Word docx file would have:
 	//   "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-	fileExtension := filepath.Ext(a.Name)
+	fileExtension := strings.ToLower(filepath.Ext(a.Name))
+	officeKind := attachmentKinds[fileExtension]
 
-	switch fileExtension {
+	switch {
 
-	case ".docx", ".docm", ".pptx", ".xlsx", ".xlsm":
+	case officeKind == "office" || officeKind == "office-macro":
 		// Most modern office formats are xml based and can be unarchived.
 		// .docm and .xlsm files are comprised of xml, and a binary blob for the macro code
 
@@ -100,8 +110,8 @@ func (a *Attachment) ApplyTemplate(ptx PhishingTemplateContext) (io.Reader, erro
 			if subFileExtension == ".xml" || subFileExtension == ".rels" { // Ignore other files, e.g binary ones and images
 				// First we look for instances where Word has URL escaped our template variables. This seems to happen when inserting a remote image, converting {{.Foo}} to %7b%7b.foo%7d%7d.
 				// See https://stackoverflow.com/questions/68287630/disable-url-encoding-for-includepicture-in-microsoft-word
-				rx, _ := regexp.Compile("%7b%7b.([a-zA-Z]+)%7d%7d")
-				contents := rx.ReplaceAllFunc(contents, func(m []byte) []byte {
+				// The escapes may be written in either case (%7b or %7B).
+				contents := encodedPlaceholder.ReplaceAllFunc(contents, func(m []byte) []byte {
 					d, err := url.QueryUnescape(string(m))
 					if err != nil {
 						return m
@@ -115,6 +125,10 @@ func (a *Attachment) ApplyTemplate(ptx PhishingTemplateContext) (io.Reader, erro
 					_ = zipWriter.Close() // Don't use defer when writing files https://www.joeshaw.org/dont-defer-close-on-writable-files/
 					return nil, err
 				}
+				// A picture linked to the phishing server's attachment
+				// address gets the recipient's own address. The parts are
+				// XML, so the & of a query has to be escaped.
+				tFile = replaceAttachmentTrackingURLs(tFile, xmlEscape(ptx.AttachmentTrackingURL))
 				// Check if the subfile changed. We only need this to be set once to know in the future to check the 'parent' file
 				if tFile != string(contents) {
 					a.vanillaFile = false
@@ -141,7 +155,7 @@ func (a *Attachment) ApplyTemplate(ptx PhishingTemplateContext) (io.Reader, erro
 		}
 		return bytes.NewReader(newZipArchive.Bytes()), nil
 
-	case ".txt", ".html", ".ics":
+	case fileExtension == ".txt" || fileExtension == ".csv" || fileExtension == ".html" || fileExtension == ".ics":
 		b, err := io.ReadAll(decodedAttachment)
 		if err != nil {
 			return nil, err
@@ -150,6 +164,11 @@ func (a *Attachment) ApplyTemplate(ptx PhishingTemplateContext) (io.Reader, erro
 		if err != nil {
 			return nil, err
 		}
+		replacement := ptx.AttachmentTrackingURL
+		if fileExtension == ".html" {
+			replacement = xmlEscape(replacement)
+		}
+		processedAttachment = replaceAttachmentTrackingURLs(processedAttachment, replacement)
 		if processedAttachment == string(b) {
 			a.vanillaFile = true
 		}
@@ -158,4 +177,44 @@ func (a *Attachment) ApplyTemplate(ptx PhishingTemplateContext) (io.Reader, erro
 		return decodedAttachment, nil // Default is to simply return the file
 	}
 
+}
+
+// encodedPlaceholder finds a template variable that Office stored URL
+// encoded, as Word does in the address of a linked picture: {{.Foo}}
+// becomes %7b%7b.Foo%7d%7d, in lower or upper case.
+var encodedPlaceholder = regexp.MustCompile(`(?i)%7b%7b(?:\.|%2e)[a-z]+%7d%7d`)
+
+// urlInText finds web addresses in the XML or text of an attachment. It
+// stops at characters that cannot be part of an address in an XML
+// attribute or element.
+var urlInText = regexp.MustCompile(`(?i)https?://[^\s"'<>]+`)
+
+// isAttachmentTrackingURL reports whether raw is an address of the
+// phishing server's attachment tracking picture: its path ends with
+// AttachmentTrackingPath. The host and query do not matter, so a file
+// can be prepared with any working address of the server (for example
+// with rid=preview) and still gets the recipient's own address.
+func isAttachmentTrackingURL(raw string) bool {
+	u, err := url.Parse(strings.ReplaceAll(raw, "&amp;", "&"))
+	if err != nil {
+		return false
+	}
+	return strings.HasSuffix(strings.TrimRight(u.Path, "/"), AttachmentTrackingPath)
+}
+
+// replaceAttachmentTrackingURLs replaces every attachment tracking address
+// in text with replacement.
+func replaceAttachmentTrackingURLs(text, replacement string) string {
+	return urlInText.ReplaceAllStringFunc(text, func(m string) string {
+		if isAttachmentTrackingURL(m) {
+			return replacement
+		}
+		return m
+	})
+}
+
+func xmlEscape(s string) string {
+	var b strings.Builder
+	_ = xml.EscapeText(&b, []byte(s))
+	return b.String()
 }

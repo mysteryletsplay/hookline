@@ -17,7 +17,7 @@ func sampleData() (models.CampaignSummary, models.CampaignResults, []models.Posi
 		LaunchDate: time.Date(2026, 1, 15, 9, 0, 0, 0, time.UTC),
 		Stats: models.CampaignStats{
 			Total: 4, EmailsSent: 4, OpenedEmail: 3, ClickedLink: 2,
-			SubmittedData: 1, EmailReported: 1, Error: 0,
+			SubmittedData: 1, AttachmentOpened: 1, EmailReported: 1, Error: 0,
 		},
 	}
 	results := models.CampaignResults{
@@ -26,7 +26,7 @@ func sampleData() (models.CampaignSummary, models.CampaignResults, []models.Posi
 		Results: []models.Result{
 			{
 				BaseRecipient: models.BaseRecipient{Email: "anna.mueller@example.com", FirstName: "Anna", LastName: "Müller", Position: "Finanzen"},
-				Status:        "Submitted Data", Reported: false, SendDate: summary.LaunchDate, ModifiedDate: summary.LaunchDate,
+				Status:        "Submitted Data", Reported: false, AttachmentOpened: true, SendDate: summary.LaunchDate, ModifiedDate: summary.LaunchDate,
 			},
 			{
 				BaseRecipient: models.BaseRecipient{Email: "bjoern@example.com", FirstName: "Björn", LastName: "Ängström", Position: "Technik"},
@@ -81,8 +81,8 @@ func TestCampaignReportWithoutPhishScale(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if v, _ := f.GetCellValue("Summary", "B14"); v != "Not rated" {
-		t.Errorf("Summary!B14 = %q, want Not rated", v)
+	if v, _ := f.GetCellValue("Summary", "B15"); v != "Not rated" {
+		t.Errorf("Summary!B15 = %q, want Not rated", v)
 	}
 	for _, s := range f.GetSheetList() {
 		if s == "Phish Scale" || s == "Trend" {
@@ -143,7 +143,7 @@ func TestCampaignExcel(t *testing.T) {
 		t.Errorf("Summary!B1 = %q, want %q", name, summary.Name)
 	}
 
-	for cell, want := range map[string]string{"A13": "NIST Phish Scale", "B14": "Very difficult", "B15": "6 - few (1-8)", "B16": "High"} {
+	for cell, want := range map[string]string{"A10": "Attachments opened", "B10": "1 (25.0%)", "A14": "NIST Phish Scale", "B15": "Very difficult", "B16": "6 - few (1-8)", "B17": "High"} {
 		if v, _ := f.GetCellValue("Summary", cell); v != want {
 			t.Errorf("Summary!%s = %q, want %q", cell, v, want)
 		}
@@ -163,5 +163,13 @@ func TestCampaignExcel(t *testing.T) {
 	}
 	if email != "anna.mueller@example.com" {
 		t.Errorf("Recipients!A2 = %q, want anna.mueller@example.com", email)
+	}
+	for cell, want := range map[string]string{"F1": "Attachment opened", "F2": "TRUE", "F3": "FALSE"} {
+		if v, _ := f.GetCellValue("Recipients", cell); v != want {
+			t.Errorf("Recipients!%s = %q, want %q", cell, v, want)
+		}
+	}
+	if v, _ := f.GetCellValue("By Position", "G1"); v != "Attachment opened" {
+		t.Errorf("By Position!G1 = %q, want Attachment opened", v)
 	}
 }

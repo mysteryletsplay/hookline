@@ -43,8 +43,11 @@ type PhishingTemplateContext struct {
 	URL         string
 	Tracker     string
 	TrackingURL string
-	RId         string
-	BaseURL     string
+	// AttachmentTrackingURL is the address of the tracking picture for
+	// attachments: loading it records "Attachment Opened".
+	AttachmentTrackingURL string
+	RId                   string
+	BaseURL               string
 	BaseRecipient
 }
 
@@ -82,14 +85,19 @@ func NewPhishingTemplateContext(ctx TemplateContext, r BaseRecipient, rid string
 	trackingURL.Path = path.Join(trackingURL.Path, "/track")
 	trackingURL.RawQuery = q.Encode()
 
+	attachmentURL, _ := url.Parse(templateURL)
+	attachmentURL.Path = path.Join(attachmentURL.Path, AttachmentTrackingPath)
+	attachmentURL.RawQuery = q.Encode()
+
 	return PhishingTemplateContext{
-		BaseRecipient: r,
-		BaseURL:       baseURL.String(),
-		URL:           phishURL.String(),
-		TrackingURL:   trackingURL.String(),
-		Tracker:       "<img alt='' style='display: none' src='" + trackingURL.String() + "'/>",
-		From:          fn,
-		RId:           rid,
+		AttachmentTrackingURL: attachmentURL.String(),
+		BaseRecipient:         r,
+		BaseURL:               baseURL.String(),
+		URL:                   phishURL.String(),
+		TrackingURL:           trackingURL.String(),
+		Tracker:               "<img alt='' style='display: none' src='" + trackingURL.String() + "'/>",
+		From:                  fn,
+		RId:                   rid,
 	}, nil
 }
 

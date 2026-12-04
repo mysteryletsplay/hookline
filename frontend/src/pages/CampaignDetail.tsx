@@ -35,6 +35,7 @@ const STATUS_COLORS: Record<string, string> = {
   'Clicked Link': '#fb923c',
   'Submitted Data': '#ef4444',
   'Email Reported': '#22c55e',
+  'Attachment Opened': '#a855f7',
   Error: '#dc2626',
 }
 
@@ -50,7 +51,17 @@ function pct(n: number, total: number): string {
 // The same exclusive buckets the server uses for the organization-wide
 // analytics (models.OutcomeCounts), for this campaign's results.
 function countOutcomes(results: Result[]): OutcomeCounts {
-  const o: OutcomeCounts = { delivered: 0, no_reaction: 0, opened: 0, clicked: 0, submitted: 0, reported: 0, errors: 0 }
+  const o: OutcomeCounts = {
+    delivered: 0,
+    no_reaction: 0,
+    opened: 0,
+    clicked: 0,
+    submitted: 0,
+    reported: 0,
+    attachment_opened: 0,
+    attachment_only: 0,
+    errors: 0,
+  }
   for (const r of results) {
     if (r.status === 'Email Sent') o.no_reaction++
     else if (r.status === 'Email Opened') o.opened++
@@ -62,6 +73,10 @@ function countOutcomes(results: Result[]): OutcomeCounts {
     }
     o.delivered++
     if (r.reported) o.reported++
+    if (r.attachment_opened) {
+      o.attachment_opened++
+      if (r.status !== 'Clicked Link' && r.status !== 'Submitted Data') o.attachment_only++
+    }
   }
   return o
 }
@@ -72,6 +87,7 @@ function funnelData(stats: CampaignSummary['stats']) {
     { stage: 'Opened', count: stats.opened },
     { stage: 'Clicked', count: stats.clicked },
     { stage: 'Submitted', count: stats.submitted_data },
+    { stage: 'Attachment', count: stats.attachment_opened ?? 0 },
     { stage: 'Reported', count: stats.email_reported },
   ]
 }
@@ -126,6 +142,7 @@ function RecipientHistoryPanel({ email, onClose }: { email: string; onClose: () 
               </div>
               <p className="mt-1 text-xs text-slate-500">
                 Sent {new Date(h.send_date).toLocaleString()} · Reported: {h.reported ? 'Yes' : 'No'}
+                {h.attachment_opened && ' · Opened the attachment'}
               </p>
             </li>
           ))}
@@ -331,7 +348,7 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
       {/* Funnel */}
       <div className="rounded-lg border border-slate-800 bg-slate-900 p-5">
         <h2 className="mb-4 font-medium text-slate-200">Funnel</h2>
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
           {funnelData(summary.stats).map((f) => (
             <div key={f.stage} className="rounded-lg bg-slate-950 p-3 text-center">
               <p className="text-xs text-slate-500">{f.stage}</p>
@@ -397,6 +414,7 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
                 <th className="py-1 pr-4 font-medium">Opened</th>
                 <th className="py-1 pr-4 font-medium">Clicked</th>
                 <th className="py-1 pr-4 font-medium">Submitted</th>
+                <th className="py-1 pr-4 font-medium">Attachment</th>
                 <th className="py-1 pr-4 font-medium">Reported</th>
               </tr>
             </thead>
@@ -409,6 +427,7 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
                   <td className="py-2 pr-4 text-slate-400">{p.stats.opened}</td>
                   <td className="py-2 pr-4 text-slate-400">{p.stats.clicked}</td>
                   <td className="py-2 pr-4 text-slate-400">{p.stats.submitted_data}</td>
+                  <td className="py-2 pr-4 text-slate-400">{p.stats.attachment_opened}</td>
                   <td className="py-2 pr-4 text-slate-400">{p.stats.email_reported}</td>
                 </tr>
               ))}
@@ -429,6 +448,7 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
                 <th className="px-5 py-2 font-medium">Email</th>
                 <th className="px-5 py-2 font-medium">Position</th>
                 <th className="px-5 py-2 font-medium">Status</th>
+                <th className="px-5 py-2 font-medium">Attachment</th>
                 <th className="px-5 py-2 font-medium">Reported</th>
                 <th className="px-5 py-2 font-medium">Last updated</th>
                 <th className="px-5 py-2 font-medium"></th>
@@ -447,6 +467,7 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
                       {r.status}
                     </span>
                   </td>
+                  <td className="px-5 py-2 text-slate-400">{r.attachment_opened ? 'Opened' : '—'}</td>
                   <td className="px-5 py-2 text-slate-400">{r.reported ? 'Yes' : 'No'}</td>
                   <td className="px-5 py-2 text-slate-400">{new Date(r.modified_date).toLocaleString()}</td>
                   <td className="px-5 py-2 text-right">
@@ -463,7 +484,7 @@ function CampaignReport({ campaignId }: { campaignId: number }) {
               ))}
               {sortedResults.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-5 py-4 text-slate-500">
+                  <td colSpan={7} className="px-5 py-4 text-slate-500">
                     No recipients.
                   </td>
                 </tr>

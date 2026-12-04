@@ -34,12 +34,13 @@ func (s *ModelsSuite) TestNewTemplateContext(c *check.C) {
 		FromAddress: "From Address <from@example.com>",
 	}
 	expected := PhishingTemplateContext{
-		URL:           fmt.Sprintf("%s?rid=%s", ctx.URL, r.RId),
-		BaseURL:       ctx.URL,
-		BaseRecipient: r.BaseRecipient,
-		TrackingURL:   fmt.Sprintf("%s/track?rid=%s", ctx.URL, r.RId),
-		From:          "From Address",
-		RId:           r.RId,
+		URL:                   fmt.Sprintf("%s?rid=%s", ctx.URL, r.RId),
+		BaseURL:               ctx.URL,
+		BaseRecipient:         r.BaseRecipient,
+		TrackingURL:           fmt.Sprintf("%s/track?rid=%s", ctx.URL, r.RId),
+		AttachmentTrackingURL: fmt.Sprintf("%s/track/attachment?rid=%s", ctx.URL, r.RId),
+		From:                  "From Address",
+		RId:                   r.RId,
 	}
 	expected.Tracker = "<img alt='' style='display: none' src='" + expected.TrackingURL + "'/>"
 	got, err := NewPhishingTemplateContext(ctx, r.BaseRecipient, r.RId)
