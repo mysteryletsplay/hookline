@@ -195,6 +195,8 @@ export interface CampaignStats {
   clicked: number
   submitted_data: number
   email_reported: number
+  /** Recipients who opened an attachment of the email (its tracking picture loaded). */
+  attachment_opened: number
   error: number
 }
 
@@ -229,6 +231,8 @@ export interface Result {
   longitude: number
   send_date: string
   reported: boolean
+  /** The recipient opened an attachment of the email. */
+  attachment_opened: boolean
   modified_date: string
   email: string
   first_name: string
@@ -263,6 +267,7 @@ export interface RecipientHistoryEntry {
   campaign_name: string
   status: string
   reported: boolean
+  attachment_opened: boolean
   send_date: string
   modified_date: string
 }
@@ -400,7 +405,9 @@ export const organizationsApi = {
 
 // Delivered emails by the furthest step the recipient took. no_reaction,
 // opened, clicked and submitted are exclusive and add up to delivered;
-// reported is independent of them.
+// reported and attachment_opened are independent of them. attachment_only
+// counts the opened attachments of recipients who neither clicked nor
+// submitted: a failure the exclusive buckets do not show.
 export interface OutcomeCounts {
   delivered: number
   no_reaction: number
@@ -408,6 +415,8 @@ export interface OutcomeCounts {
   clicked: number
   submitted: number
   reported: number
+  attachment_opened: number
+  attachment_only: number
   errors: number
 }
 
@@ -438,6 +447,8 @@ export interface RecipientRisk {
   clicked: number
   submitted: number
   reported: number
+  /** In how many campaigns the person opened the attachment. */
+  attachment_opened: number
   last_tested: string
   last_failure: string | null
   risk: RiskLevel
@@ -580,8 +591,8 @@ export interface EmailTemplate {
   text: string
   html: string
   modified_date: string
-  // Sent back unchanged when a template is saved, or the server drops them.
-  attachments?: { content: string; type: string; name: string }[]
+  // Sent back with every save, or the server drops them.
+  attachments?: Attachment[]
   /** Left out of a save, the template keeps its tags. */
   tags?: string[]
 }
@@ -597,6 +608,29 @@ export interface LandingPage {
   awareness_html: string
   modified_date: string
   tags?: string[]
+}
+
+/** A file attached to an email template; content is base64. */
+export interface Attachment {
+  content: string
+  type: string
+  name: string
+}
+
+/** What the server says about a file before the template is saved (models.AttachmentInfo). */
+export interface AttachmentInfo {
+  name: string
+  size: number
+  allowed: boolean
+  message?: string
+  /** The file contains a picture linked to the attachment tracking address. */
+  tracking: boolean
+  /** Only Office files (.xlsx, .docx, .pptx) can load a tracking picture. */
+  tracking_possible: boolean
+}
+
+export const attachmentsApi = {
+  inspect: (a: Attachment) => api.post<AttachmentInfo>('/attachments/inspect', a),
 }
 
 export const templatesApi = {

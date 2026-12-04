@@ -17,6 +17,8 @@ const empty: OrganizationAnalytics = {
     clicked: 0,
     submitted: 0,
     reported: 0,
+    attachment_opened: 0,
+    attachment_only: 0,
     errors: 0,
   },
   risk: { high: 0, medium: 0, low: 0 },
@@ -47,6 +49,7 @@ function downloadCsv(rows: RecipientRisk[], name: string) {
     'Campaigns',
     'Clicked',
     'Submitted data',
+    'Opened attachment',
     'Reported',
     'Last failure',
   ]
@@ -63,6 +66,7 @@ function downloadCsv(rows: RecipientRisk[], name: string) {
       r.campaigns,
       r.clicked,
       r.submitted,
+      r.attachment_opened,
       r.reported,
       day(r.last_failure),
     ]
@@ -194,6 +198,9 @@ export default function Training() {
                 <th>Risk</th>
                 <th className="text-right">Clicked</th>
                 <th className="text-right">Submitted</th>
+                <th className="text-right" title="Opened an attachment of the email">
+                  Attachment
+                </th>
                 <th className="text-right">Reported</th>
                 <th>Suggested action</th>
                 <th>Train by</th>
@@ -203,14 +210,14 @@ export default function Training() {
             <tbody>
               {loading && (
                 <tr>
-                  <td colSpan={9} className="text-slate-500">
+                  <td colSpan={10} className="text-slate-500">
                     Loading…
                   </td>
                 </tr>
               )}
               {!loading && rows.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="text-slate-500">
+                  <td colSpan={10} className="text-slate-500">
                     Nobody matches.
                   </td>
                 </tr>
@@ -232,6 +239,7 @@ export default function Training() {
                     </td>
                     <td className="text-right tabular-nums text-slate-300">{r.clicked}</td>
                     <td className="text-right tabular-nums text-slate-300">{r.submitted}</td>
+                    <td className="text-right tabular-nums text-slate-300">{r.attachment_opened}</td>
                     <td className="text-right tabular-nums text-slate-300">{r.reported}</td>
                     <td className="text-slate-200">{ACTION_LABEL[r.action]}</td>
                     <td className={train.overdue ? 'text-slate-100' : 'text-slate-400'}>{train.text}</td>

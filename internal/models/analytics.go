@@ -52,15 +52,15 @@ type OutcomeCounts struct {
 	Reported         int64 `json:"reported"`
 	AttachmentOpened int64 `json:"attachment_opened"`
 	Errors           int64 `json:"errors"`
-	// attachmentOnly counts the emails whose recipient opened the
+	// AttachmentOnly counts the emails whose recipient opened the
 	// attachment but neither clicked nor submitted: a failure that the
-	// funnel does not show.
-	attachmentOnly int64
+	// exclusive buckets do not show.
+	AttachmentOnly int64 `json:"attachment_only"`
 }
 
 // Failed is the number of emails whose recipient clicked the link, went on
 // to submit data, or opened the attachment.
-func (o OutcomeCounts) Failed() int64 { return o.Clicked + o.Submitted + o.attachmentOnly }
+func (o OutcomeCounts) Failed() int64 { return o.Clicked + o.Submitted + o.AttachmentOnly }
 
 func (o *OutcomeCounts) add(status string, reported, attachmentOpened bool) {
 	switch status {
@@ -86,7 +86,7 @@ func (o *OutcomeCounts) add(status string, reported, attachmentOpened bool) {
 	if attachmentOpened {
 		o.AttachmentOpened++
 		if status != EventClicked && status != EventDataSubmit {
-			o.attachmentOnly++
+			o.AttachmentOnly++
 		}
 	}
 }

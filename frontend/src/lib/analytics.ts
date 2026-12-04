@@ -12,9 +12,9 @@ export const ACTION_LABEL: Record<RecipientRisk['action'], string> = {
   routine: 'Routine re-test',
 }
 
-/** Clicked or submitted, as a share of delivered emails. */
+/** Clicked, submitted or opened the attachment, as a share of delivered emails. */
 export function failureRate(o: OutcomeCounts): number {
-  return o.delivered === 0 ? 0 : ((o.clicked + o.submitted) * 100) / o.delivered
+  return o.delivered === 0 ? 0 : ((o.clicked + o.submitted + o.attachment_only) * 100) / o.delivered
 }
 
 export function reportRate(o: OutcomeCounts): number {

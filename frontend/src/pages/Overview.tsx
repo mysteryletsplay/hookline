@@ -7,9 +7,19 @@ import { ChartCard, Donut } from '../components/charts'
 import { day, failureRate, reportRate, outcomeSlices, riskSlices } from '../lib/analytics'
 
 function sumOutcomes(orgs: OrganizationOverview[]): OutcomeCounts {
-  const total: OutcomeCounts = { delivered: 0, no_reaction: 0, opened: 0, clicked: 0, submitted: 0, reported: 0, errors: 0 }
+  const total: OutcomeCounts = {
+    delivered: 0,
+    no_reaction: 0,
+    opened: 0,
+    clicked: 0,
+    submitted: 0,
+    reported: 0,
+    attachment_opened: 0,
+    attachment_only: 0,
+    errors: 0,
+  }
   for (const o of orgs) {
-    for (const key of Object.keys(total) as (keyof OutcomeCounts)[]) total[key] += o.outcomes[key]
+    for (const key of Object.keys(total) as (keyof OutcomeCounts)[]) total[key] += o.outcomes[key] ?? 0
   }
   return total
 }

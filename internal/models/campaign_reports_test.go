@@ -66,6 +66,7 @@ func (s *ModelsSuite) TestGetRecipientHistory(c *check.C) {
 	for i := range campaign1.Results {
 		if campaign1.Results[i].Email == "test1@example.com" {
 			c.Assert(campaign1.Results[i].HandleClickedLink(EventDetails{}), check.Equals, nil)
+			c.Assert(campaign1.Results[i].HandleAttachmentOpened(EventDetails{}), check.Equals, nil)
 		}
 	}
 
@@ -78,6 +79,8 @@ func (s *ModelsSuite) TestGetRecipientHistory(c *check.C) {
 		byCampaign[h.CampaignId] = h
 	}
 	c.Assert(byCampaign[campaign1.Id].Status, check.Equals, EventClicked)
+	c.Assert(byCampaign[campaign1.Id].AttachmentOpened, check.Equals, true)
+	c.Assert(byCampaign[campaign2.Id].AttachmentOpened, check.Equals, false)
 	c.Assert(byCampaign[campaign1.Id].CampaignName, check.Equals, campaign1.Name)
 	// campaign2 wasn't given a future LaunchDate, so its results start out
 	// "Sending" (not yet actually sent, since no worker is running here).

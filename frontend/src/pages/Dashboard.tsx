@@ -46,15 +46,17 @@ export default function Dashboard() {
       opened: acc.opened + c.stats.opened,
       clicked: acc.clicked + c.stats.clicked,
       submitted: acc.submitted + c.stats.submitted_data,
+      attachment: acc.attachment + (c.stats.attachment_opened ?? 0),
       reported: acc.reported + c.stats.email_reported,
     }),
-    { sent: 0, opened: 0, clicked: 0, submitted: 0, reported: 0 },
+    { sent: 0, opened: 0, clicked: 0, submitted: 0, attachment: 0, reported: 0 },
   )
   const funnelData = [
     { stage: 'Sent', count: totals.sent },
     { stage: 'Opened', count: totals.opened },
     { stage: 'Clicked', count: totals.clicked },
     { stage: 'Submitted', count: totals.submitted },
+    { stage: 'Attachment', count: totals.attachment },
     { stage: 'Reported', count: totals.reported },
   ]
 

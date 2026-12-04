@@ -99,6 +99,9 @@ export default function Campaigns() {
               <th className="text-right">Opened</th>
               <th className="text-right">Clicked</th>
               <th className="text-right">Submitted</th>
+              <th className="text-right" title="Opened an attachment of the email">
+                Attachment
+              </th>
               <th className="text-right">Reported</th>
               <th />
             </tr>
@@ -106,7 +109,7 @@ export default function Campaigns() {
           <tbody>
             {loading && (
               <tr>
-                <td colSpan={9} className="text-slate-500">
+                <td colSpan={10} className="text-slate-500">
                   Loading…
                 </td>
               </tr>
@@ -138,6 +141,7 @@ export default function Campaigns() {
                 <td className="text-right font-mono text-slate-300">{c.stats.opened}</td>
                 <td className="text-right font-mono text-slate-300">{c.stats.clicked}</td>
                 <td className="text-right font-mono text-slate-300">{c.stats.submitted_data}</td>
+                <td className="text-right font-mono text-slate-300">{c.stats.attachment_opened}</td>
                 <td className="text-right font-mono text-slate-300">{c.stats.email_reported}</td>
                 <td className="text-right">
                   {canEdit && (
