@@ -1,8 +1,12 @@
 package worker
 
 import (
+	"bytes"
 	"context"
+	"strings"
+
 	"fmt"
+	"github.com/hookline/hookline/internal/audit"
 	"testing"
 	"time"
 
@@ -159,5 +163,67 @@ func TestMailLogGrouping(t *testing.T) {
 				t.Fatalf("unexpected campaign ID received for maillog: got %d expected %d", got, expected)
 			}
 		}
+	}
+}
+
+// The worker completes a campaign whose waiting period has passed, inside
+// the campaign's own organization, and anonymizes it when it was set up as
+// an anonymous campaign. Others are left alone.
+func TestAutoCompleteCampaigns(t *testing.T) {
+	ctx := setupTest(t)
+	createTestData(t, ctx)
+	var buf bytes.Buffer
+	t.Cleanup(audit.SetWriter(&buf))
+
+	due, err := setupCampaign(100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notYet, err := setupCampaign(101)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manual, err := setupCampaign(102)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(id int64, values map[string]interface{}) {
+		t.Helper()
+		if err := models.UpdateCampaignForTesting(id, values); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().UTC().AddDate(0, 0, -10)
+	set(due.Id, map[string]interface{}{"auto_complete_after_days": 7, "launch_date": old, "scrub_on_complete": true})
+	set(notYet.Id, map[string]interface{}{"auto_complete_after_days": 30, "launch_date": old})
+	set(manual.Id, map[string]interface{}{"auto_complete_after_days": 0, "launch_date": old})
+
+	w := &DefaultWorker{}
+	w.autoCompleteCampaigns(time.Now())
+
+	status := func(id int64) models.Campaign {
+		t.Helper()
+		c, err := models.GetCampaign(id, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	if c := status(due.Id); c.Status != models.CampaignComplete || !c.Anonymized() {
+		t.Fatalf("expected the due campaign to be completed and anonymized: %q %v", c.Status, c.ScrubbedDate)
+	}
+	for _, id := range []int64{notYet.Id, manual.Id} {
+		if c := status(id); c.Status == models.CampaignComplete || c.Anonymized() {
+			t.Fatalf("campaign %d was completed although it was not due", id)
+		}
+	}
+	log := buf.String()
+	for _, want := range []string{`"event":"campaign_completed"`, `"event":"campaign_scrubbed"`, `"organization_id":1`, `"automatic":true`} {
+		if !strings.Contains(log, want) {
+			t.Fatalf("audit log lacks %s: %s", want, log)
+		}
+	}
+	if strings.Count(log, "\n") != 2 {
+		t.Fatalf("expected two audit entries, got: %s", log)
 	}
 }

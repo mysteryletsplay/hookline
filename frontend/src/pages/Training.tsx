@@ -8,6 +8,7 @@ import { ACTION_LABEL, day, due, personName, RISK_COLOR, riskSlices } from '../l
 
 const empty: OrganizationAnalytics = {
   campaigns: 0,
+  anonymized_campaigns: 0,
   people: 0,
   outcomes: {
     delivered: 0,
@@ -110,6 +111,13 @@ export default function Training() {
         }
       />
       {error && <Alert>{error}</Alert>}
+      {(data.anonymized_campaigns ?? 0) > 0 && (
+        <p className="text-sm text-slate-400">
+          {data.anonymized_campaigns} anonymized {data.anonymized_campaigns === 1 ? 'campaign counts' : 'campaigns count'}{' '}
+          in the totals and the department figures only. Their recipients are not part of the list of people, the risk
+          levels or the suggested dates.
+        </p>
+      )}
 
       {!loading && data.people === 0 ? (
         <EmptyState

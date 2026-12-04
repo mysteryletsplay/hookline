@@ -193,3 +193,27 @@ func (s *ModelsSuite) TestDefaultDeniedDial(ch *check.C) {
 	_, err = d.Dial()
 	ch.Assert(err, check.ErrorMatches, ".*upstream connection denied.*")
 }
+
+func (s *ModelsSuite) TestSMTPSendRateAndCC(c *check.C) {
+	smtp := SMTP{Name: "Rate limited", Host: "1.1.1.1:25", FromAddress: "foo@example.com", UserId: 1}
+	smtp.SendRate = -1
+	c.Assert(PostSMTP(&smtp), check.Equals, ErrInvalidSendRate)
+	smtp.SendRate = 5
+	smtp.CC = "audit@example.com, not-an-address"
+	c.Assert(PostSMTP(&smtp), check.Equals, ErrInvalidCCAddress)
+	smtp.CC = " audit@example.com ,, Security Team <security@example.com> "
+	c.Assert(PostSMTP(&smtp), check.Equals, nil)
+
+	got, err := GetSMTP(smtp.Id, smtp.OrganizationId)
+	c.Assert(err, check.Equals, nil)
+	c.Assert(got.SendRate, check.Equals, 5)
+	c.Assert(got.CCAddresses(), check.DeepEquals, []string{"audit@example.com", "Security Team <security@example.com>"})
+
+	// A profile saved before the columns existed has neither.
+	plain := SMTP{Name: "Plain", Host: "1.1.1.1:25", FromAddress: "foo@example.com", UserId: 1}
+	c.Assert(PostSMTP(&plain), check.Equals, nil)
+	got, err = GetSMTP(plain.Id, plain.OrganizationId)
+	c.Assert(err, check.Equals, nil)
+	c.Assert(got.SendRate, check.Equals, 0)
+	c.Assert(len(got.CCAddresses()), check.Equals, 0)
+}

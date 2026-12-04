@@ -147,6 +147,21 @@ func (m *MailLog) GetDialer() (mailer.Dialer, error) {
 	return c.SMTP.GetDialer()
 }
 
+// GetSendRate returns the send rate (emails per second) of the sending
+// profile of the maillog's campaign, or 0 (no limit) when the campaign
+// cannot be looked up.
+func (m *MailLog) GetSendRate() int {
+	c := m.cachedCampaign
+	if c == nil {
+		campaign, err := GetCampaignMailContext(m.CampaignId)
+		if err != nil {
+			return 0
+		}
+		c = &campaign
+	}
+	return c.SMTP.SendRate
+}
+
 // CacheCampaign allows bulk-mail workers to cache the otherwise expensive
 // campaign lookup operation by providing a pointer to the campaign here.
 func (m *MailLog) CacheCampaign(campaign *Campaign) error {
@@ -240,6 +255,9 @@ func (m *MailLog) Generate(msg *gomail.Message) error {
 	}
 
 	msg.SetHeader("To", r.FormatAddress())
+	if cc := c.SMTP.CCAddresses(); len(cc) > 0 {
+		msg.SetHeader("Cc", cc...)
+	}
 	if c.Template.Text != "" {
 		text, err := ExecuteTemplate(c.Template.Text, ptx)
 		if err != nil {

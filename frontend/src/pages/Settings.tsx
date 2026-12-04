@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import {
   accountApi,
   imapApi,
+  imapOAuthRedirectUri,
   smtpApi,
   usersApi,
   webhooksApi,
@@ -191,6 +192,8 @@ function SendingProfileDialog({
     from_address: profile?.from_address ?? '',
     ignore_cert_errors: profile?.ignore_cert_errors ?? false,
     headers: profile?.headers ?? [],
+    send_rate: profile?.send_rate ?? 0,
+    cc: profile?.cc ?? '',
   })
   const [testTo, setTestTo] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -285,6 +288,23 @@ function SendingProfileDialog({
             />
           </Field>
         </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Send rate (emails per second)" hint="0 sends as fast as the server accepts.">
+            <input
+              type="number"
+              min={0}
+              className={`${inputClass} font-mono`}
+              value={form.send_rate}
+              onChange={(e) => set('send_rate', Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+            />
+          </Field>
+          <Field
+            label="CC"
+            hint="Optional, comma-separated. Every campaign email is copied there, with the recipient's personal link."
+          >
+            <input className={inputClass} value={form.cc} onChange={(e) => set('cc', e.target.value)} />
+          </Field>
+        </div>
         <Checkbox
           label="Ignore certificate errors"
           hint="Only for test servers with a self-signed certificate."
@@ -340,15 +360,65 @@ const emptyImap: ImapSettings = {
   restrict_domain: '',
   delete_reported_campaign_email: false,
   imap_freq: '60',
+  auth_type: 'basic',
+  oauth_provider: '',
+  oauth_tenant_id: '',
+  oauth_client_id: '',
+  oauth_client_secret: '',
+}
+
+const oauthOutcome: Record<string, { ok: boolean; text: string }> = {
+  connected: { ok: true, text: 'The mailbox account is connected.' },
+  denied: { ok: false, text: 'The sign-in was cancelled or refused by the provider.' },
+  failed: { ok: false, text: 'The sign-in could not be completed. The server log has the details.' },
 }
 
 function ReportingMailbox() {
-  const { data: stored, error: loadError, loading } = useLoad(imapApi.get, null as ImapSettings | null)
+  const { data: stored, error: loadError, loading, reload } = useLoad(imapApi.get, null as ImapSettings | null)
   const [edited, setEdited] = useState<ImapSettings | null>(null)
   const form = edited ?? stored ?? emptyImap
-  const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
-  const [busy, setBusy] = useState<'save' | 'test' | null>(null)
+  const [params] = useSearchParams()
+  const outcome = oauthOutcome[params.get('oauth') ?? '']
+  const [error, setError] = useState<string | null>(outcome && !outcome.ok ? outcome.text : null)
+  const [notice, setNotice] = useState<string | null>(outcome?.ok ? outcome.text : null)
+  const [busy, setBusy] = useState<'save' | 'test' | 'connect' | 'disconnect' | null>(null)
+  const oauth = form.auth_type === 'oauth2'
+
+  // The sign-in uses the stored settings, so they are saved first.
+  async function connect() {
+    setBusy('connect')
+    setError(null)
+    setNotice(null)
+    try {
+      const saved = await imapApi.save(form)
+      if (!saved.success) {
+        setError(saved.message)
+        return
+      }
+      const { url } = await imapApi.oauthAuthorize()
+      window.location.href = url
+    } catch (err) {
+      setError(errorMessage(err, 'The sign-in could not be started'))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function disconnect() {
+    setBusy('disconnect')
+    setError(null)
+    setNotice(null)
+    try {
+      await imapApi.oauthDisconnect()
+      setEdited(null)
+      reload()
+      setNotice('The mailbox account is disconnected; its tokens were deleted.')
+    } catch (err) {
+      setError(errorMessage(err, 'Could not disconnect the account'))
+    } finally {
+      setBusy(null)
+    }
+  }
 
   const set = <K extends keyof ImapSettings>(key: K, value: ImapSettings[K]) => setEdited({ ...form, [key]: value })
 
@@ -358,8 +428,13 @@ function ReportingMailbox() {
     setNotice(null)
     try {
       const res = kind === 'save' ? await imapApi.save(form) : await imapApi.validate(form)
-      if (res.success) setNotice(kind === 'save' ? 'Mailbox settings saved.' : 'Login to the mailbox succeeded.')
-      else setError(res.message)
+      if (res.success) {
+        setNotice(kind === 'save' ? 'Mailbox settings saved.' : 'Login to the mailbox succeeded.')
+        if (kind === 'save') {
+          setEdited(null)
+          reload()
+        }
+      } else setError(res.message)
     } catch (err) {
       setError(errorMessage(err, 'Request failed'))
     } finally {
@@ -382,6 +457,19 @@ function ReportingMailbox() {
         &ldquo;reported&rdquo; for that recipient.
       </SectionIntro>
       {loadError && <Alert>{loadError}</Alert>}
+      {stored && (stored.consecutive_login_errors ?? 0) > 0 && (
+        <Alert>
+          The last {stored.consecutive_login_errors} login attempts failed
+          {stored.last_login_error ? `: ${stored.last_login_error}` : '.'} HookLine waits longer after every failure, up
+          to 30 minutes; saving the settings starts over.
+        </Alert>
+      )}
+      {stored && (stored.non_campaign_emails_count ?? 0) > 0 && (
+        <p className="text-sm text-slate-400">
+          {stored.non_campaign_emails_count} reported emails did not belong to a campaign. They may be real phishing and
+          are still in the mailbox.
+        </p>
+      )}
       <Checkbox label="Watch this mailbox" checked={form.enabled} onChange={(v) => set('enabled', v)} />
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="IMAP host" className="sm:col-span-2">
@@ -390,7 +478,7 @@ function ReportingMailbox() {
         <Field label="Port">
           <input className={`${inputClass} font-mono`} value={form.port} onChange={(e) => set('port', e.target.value)} />
         </Field>
-        <Field label="Username" className="sm:col-span-2">
+        <Field label={oauth ? 'Mailbox address' : 'Username'} className="sm:col-span-2">
           <input
             className={inputClass}
             value={form.username}
@@ -398,15 +486,97 @@ function ReportingMailbox() {
             autoComplete="off"
           />
         </Field>
-        <Field label="Password">
-          <input
-            type="password"
+        <Field label="Sign-in">
+          <select
             className={inputClass}
-            value={form.password}
-            onChange={(e) => set('password', e.target.value)}
-            autoComplete="new-password"
-          />
+            value={form.auth_type}
+            onChange={(e) => set('auth_type', e.target.value as ImapSettings['auth_type'])}
+          >
+            <option value="basic">Password</option>
+            <option value="oauth2">OAuth2 (Microsoft 365, Google)</option>
+          </select>
         </Field>
+        {!oauth && (
+          <Field label="Password" className="sm:col-span-3">
+            <input
+              type="password"
+              className={inputClass}
+              value={form.password}
+              onChange={(e) => set('password', e.target.value)}
+              autoComplete="new-password"
+            />
+          </Field>
+        )}
+        {oauth && (
+          <div className="space-y-4 rounded-md border border-slate-800 bg-slate-950 p-4 sm:col-span-3">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Provider">
+                <select
+                  className={inputClass}
+                  value={form.oauth_provider}
+                  onChange={(e) => set('oauth_provider', e.target.value as ImapSettings['oauth_provider'])}
+                >
+                  <option value="">Choose…</option>
+                  <option value="microsoft">Microsoft 365</option>
+                  <option value="google">Google</option>
+                </select>
+              </Field>
+              {form.oauth_provider === 'microsoft' ? (
+                <Field label="Tenant ID" hint="Directory (tenant) ID of the app registration.">
+                  <input
+                    className={`${inputClass} font-mono`}
+                    value={form.oauth_tenant_id}
+                    onChange={(e) => set('oauth_tenant_id', e.target.value)}
+                  />
+                </Field>
+              ) : (
+                <div />
+              )}
+              <Field label="Client ID">
+                <input
+                  className={`${inputClass} font-mono`}
+                  value={form.oauth_client_id}
+                  onChange={(e) => set('oauth_client_id', e.target.value)}
+                  autoComplete="off"
+                />
+              </Field>
+              <Field
+                label="Client secret"
+                hint={form.oauth_client_secret_set ? 'Stored. Leave empty to keep it.' : 'Stored encrypted; never shown again.'}
+              >
+                <input
+                  type="password"
+                  className={inputClass}
+                  value={form.oauth_client_secret ?? ''}
+                  onChange={(e) => set('oauth_client_secret', e.target.value)}
+                  autoComplete="new-password"
+                />
+              </Field>
+            </div>
+            <p className="text-xs text-slate-500">
+              Register this redirect URI with the provider:{' '}
+              <code className="font-mono text-slate-300">{imapOAuthRedirectUri()}</code>. The HookLine server itself
+              must reach the provider&rsquo;s sign-in service on the internet.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <Badge tone={stored?.oauth_connected ? 'good' : 'neutral'}>
+                {stored?.oauth_connected ? 'Connected' : 'Not connected'}
+              </Badge>
+              <Button variant="secondary" onClick={() => void connect()} disabled={busy !== null}>
+                {busy === 'connect'
+                  ? 'Redirecting…'
+                  : stored?.oauth_connected
+                    ? 'Save and connect again'
+                    : 'Save and connect account'}
+              </Button>
+              {stored?.oauth_connected && (
+                <Button variant="secondary" onClick={() => void disconnect()} disabled={busy !== null}>
+                  {busy === 'disconnect' ? 'Disconnecting…' : 'Disconnect'}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
         <Field label="Folder">
           <input className={inputClass} value={form.folder} onChange={(e) => set('folder', e.target.value)} />
         </Field>

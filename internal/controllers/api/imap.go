@@ -22,6 +22,16 @@ func (as *Server) IMAPServerValidate(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: "Invalid request"}, http.StatusBadRequest)
 			return
 		}
+		// An OAuth2 login is tested with what is stored: the client secret
+		// and the tokens never travel back to the browser.
+		if im.AuthType == models.IMAPAuthTypeOAuth2 {
+			stored, err := models.GetIMAP(ctx.Get(r, "user_id").(int64))
+			if err != nil || len(stored) == 0 || stored[0].AuthType != models.IMAPAuthTypeOAuth2 {
+				JSONResponse(w, models.Response{Success: false, Message: "Save the OAuth2 settings and connect the account first."}, http.StatusOK)
+				return
+			}
+			im = stored[0]
+		}
 		err = imap.Validate(&im)
 		if err != nil {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusOK)
@@ -40,6 +50,9 @@ func (as *Server) IMAPServer(w http.ResponseWriter, r *http.Request) {
 			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
 			return
 		}
+		for i := range ss {
+			ss[i].OAuthClientSecret = ""
+		}
 		JSONResponse(w, ss, http.StatusOK)
 
 	// POST: Update database
@@ -54,7 +67,7 @@ func (as *Server) IMAPServer(w http.ResponseWriter, r *http.Request) {
 		im.UserId = ctx.Get(r, "user_id").(int64)
 		err = models.PostIMAP(&im, ctx.Get(r, "user_id").(int64))
 		if err != nil {
-			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusInternalServerError)
+			JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusBadRequest)
 			return
 		}
 		JSONResponse(w, models.Response{Success: true, Message: "Successfully saved IMAP settings."}, http.StatusCreated)

@@ -17,6 +17,7 @@ import {
   Alert,
   Badge,
   Button,
+  Checkbox,
   ConfirmDialog,
   Dialog,
   EmptyState,
@@ -112,6 +113,17 @@ export default function Campaigns() {
                 </td>
                 <td>
                   <Badge tone={statusTone(c.status)}>{c.status}</Badge>
+                  {c.scrubbed_date ? (
+                    <span className="ml-1.5">
+                      <Badge>Anonymized</Badge>
+                    </span>
+                  ) : (
+                    c.scrub_on_complete && (
+                      <span className="ml-1.5">
+                        <Badge>Anonymous</Badge>
+                      </span>
+                    )
+                  )}
                 </td>
                 <td className="text-slate-400">{formatDate(c.launch_date)}</td>
                 <td className="text-right font-mono text-slate-300">{c.stats.sent}</td>
@@ -193,6 +205,8 @@ function NewCampaignDialog({ onClose, onCreated }: { onClose: () => void; onCrea
   const [url, setUrl] = useState(`${window.location.origin}/landing`)
   const [launch, setLaunch] = useState('')
   const [sendBy, setSendBy] = useState('')
+  const [anonymous, setAnonymous] = useState(false)
+  const [autoComplete, setAutoComplete] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -234,6 +248,8 @@ function NewCampaignDialog({ onClose, onCreated }: { onClose: () => void; onCrea
         launch_date: launch ? new Date(launch).toISOString() : undefined,
         send_by_date: sendBy ? new Date(sendBy).toISOString() : undefined,
         groups: groupNames.map((g) => ({ name: g })),
+        scrub_on_complete: anonymous,
+        auto_complete_after_days: Math.max(0, Math.floor(Number(autoComplete) || 0)),
       })
       onCreated(created.id)
     } catch (err) {
@@ -359,6 +375,36 @@ function NewCampaignDialog({ onClose, onCreated }: { onClose: () => void; onCrea
               />
             </Field>
           </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label="Complete automatically after"
+              hint="Days after the last email is due. Empty: the campaign runs until you complete it."
+            >
+              <input
+                type="number"
+                min={0}
+                max={3650}
+                placeholder="days"
+                className={inputClass}
+                value={autoComplete}
+                onChange={(e) => setAutoComplete(e.target.value)}
+              />
+            </Field>
+            <div className="pt-6">
+              <Checkbox
+                label="Anonymous campaign"
+                hint="When the campaign is completed, names, addresses, IPs and submitted data are deleted for good. The figures, also per department, stay."
+                checked={anonymous}
+                onChange={setAnonymous}
+              />
+            </div>
+          </div>
+          {anonymous && !autoComplete && (
+            <p className="text-xs text-amber-300">
+              Without automatic completion the personal data stays until someone completes the campaign by hand.
+            </p>
+          )}
 
           {error && <Alert>{error}</Alert>}
           <div className="flex justify-end gap-2">

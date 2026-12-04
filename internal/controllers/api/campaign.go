@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/hookline/hookline/internal/audit"
 	"github.com/hookline/hookline/internal/safe"
@@ -158,15 +159,54 @@ func (as *Server) CampaignComplete(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	id, _ := strconv.ParseInt(vars["id"], 0, 64)
 	switch r.Method {
-	case "GET":
-		err := models.CompleteCampaign(id, campaignScope(r))
+	// GET is what GoPhish clients use; the dashboard sends a POST.
+	case "GET", "POST":
+		before, err := models.GetCampaignSummary(id, campaignScope(r))
+		if err != nil {
+			JSONResponse(w, models.Response{Success: false, Message: "Campaign not found"}, http.StatusNotFound)
+			return
+		}
+		err = models.CompleteCampaign(id, campaignScope(r))
 		if err != nil {
 			JSONResponse(w, models.Response{Success: false, Message: "Error completing campaign"}, http.StatusInternalServerError)
 			return
 		}
-		record(r, audit.EventCampaignCompleted, campaignTarget(id, ""), nil)
+		record(r, audit.EventCampaignCompleted, campaignTarget(id, before.Name), nil)
+		if before.ScrubOnComplete && before.ScrubbedDate == nil {
+			record(r, audit.EventCampaignScrubbed, campaignTarget(id, before.Name), map[string]any{"on_complete": true})
+		}
 		JSONResponse(w, models.Response{Success: true, Message: "Campaign completed successfully!"}, http.StatusOK)
 	}
+}
+
+// CampaignScrub (/api/campaigns/{id}/scrub) permanently removes the
+// personal data of a completed campaign; see models.ScrubCampaign. Only
+// the figures stay, and it cannot be undone.
+func (as *Server) CampaignScrub(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		JSONResponse(w, models.Response{Success: false, Message: "Method not allowed"}, http.StatusMethodNotAllowed)
+		return
+	}
+	vars := mux.Vars(r)
+	id, _ := strconv.ParseInt(vars["id"], 0, 64)
+	before, err := models.GetCampaignSummary(id, campaignScope(r))
+	if err != nil {
+		JSONResponse(w, models.Response{Success: false, Message: "Campaign not found"}, http.StatusNotFound)
+		return
+	}
+	err = models.ScrubCampaign(id, campaignScope(r))
+	if errors.Is(err, models.ErrCampaignNotComplete) {
+		JSONResponse(w, models.Response{Success: false, Message: err.Error()}, http.StatusConflict)
+		return
+	}
+	if err != nil {
+		JSONResponse(w, models.Response{Success: false, Message: "Error anonymizing campaign"}, http.StatusInternalServerError)
+		return
+	}
+	if before.ScrubbedDate == nil {
+		record(r, audit.EventCampaignScrubbed, campaignTarget(id, before.Name), nil)
+	}
+	JSONResponse(w, models.Response{Success: true, Message: "Campaign anonymized"}, http.StatusOK)
 }
 
 // CampaignPositionStats returns the campaign's funnel stats broken down by

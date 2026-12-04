@@ -109,6 +109,7 @@ type mockMessage struct {
 	getdialer    func() (Dialer, error)
 	err          error
 	finished     bool
+	sendRate     int
 }
 
 func newMockMessage(from string, to []string, msg io.WriterTo) *mockMessage {
@@ -160,6 +161,10 @@ func (mm *mockMessage) Generate(message *gomail.Message) error {
 	})
 	message.SetBody("text/html", string(mm.message))
 	return nil
+}
+
+func (mm *mockMessage) GetSendRate() int {
+	return mm.sendRate
 }
 
 func (mm *mockMessage) GetSmtpFrom() (string, error) {

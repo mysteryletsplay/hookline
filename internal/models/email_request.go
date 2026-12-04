@@ -150,6 +150,9 @@ func (s *EmailRequest) Generate(msg *gomail.Message) error {
 	}
 
 	msg.SetHeader("To", s.FormatAddress())
+	if cc := s.SMTP.CCAddresses(); len(cc) > 0 {
+		msg.SetHeader("Cc", cc...)
+	}
 	if s.Template.Text != "" {
 		text, err := ExecuteTemplate(s.Template.Text, ptx)
 		if err != nil {
@@ -175,6 +178,12 @@ func (s *EmailRequest) Generate(msg *gomail.Message) error {
 	}
 
 	return nil
+}
+
+// GetSendRate returns the send rate of the request's sending profile. A
+// test email is a single message, so it never has to wait.
+func (s *EmailRequest) GetSendRate() int {
+	return s.SMTP.SendRate
 }
 
 // GetDialer returns the mailer.Dialer for the underlying SMTP object

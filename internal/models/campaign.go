@@ -1,8 +1,10 @@
 package models
 
 import (
+	"encoding/json"
 	"errors"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/hookline/hookline/internal/crypto"
@@ -37,15 +39,31 @@ type Campaign struct {
 	// through to them.
 	SMTP SMTP   `json:"smtp" gorm:"-"`
 	URL  string `json:"url"`
+	// ScrubOnComplete marks an anonymous campaign: when it is completed,
+	// the personal data of its results and events is removed and only the
+	// figures stay (see ScrubCampaign).
+	ScrubOnComplete bool `json:"scrub_on_complete"`
+	// ScrubbedDate is when that happened; nil while the campaign still
+	// holds personal data.
+	ScrubbedDate *time.Time `json:"scrubbed_date"`
+	// AutoCompleteAfterDays, when > 0, lets the worker complete the
+	// campaign that many days after its send-by date (or its launch date
+	// when it has none). 0 means it is only completed by hand.
+	AutoCompleteAfterDays int `json:"auto_complete_after_days"`
 }
+
+// Anonymized reports whether the personal data of the campaign was removed.
+func (c *Campaign) Anonymized() bool { return c.ScrubbedDate != nil }
 
 // CampaignResults is a struct representing the results from a campaign
 type CampaignResults struct {
-	Id      int64    `json:"id"`
-	Name    string   `json:"name"`
-	Status  string   `json:"status"`
-	Results []Result `json:"results,omitempty" gorm:"-"`
-	Events  []Event  `json:"timeline,omitempty" gorm:"-"`
+	Id     int64  `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	// ScrubbedDate is set once the campaign was anonymized.
+	ScrubbedDate *time.Time `json:"scrubbed_date"`
+	Results      []Result   `json:"results,omitempty" gorm:"-"`
+	Events       []Event    `json:"timeline,omitempty" gorm:"-"`
 }
 
 // CampaignSummaries is a struct representing the overview of campaigns
@@ -56,14 +74,19 @@ type CampaignSummaries struct {
 
 // CampaignSummary is a struct representing the overview of a single camaign
 type CampaignSummary struct {
-	Id            int64         `json:"id"`
-	CreatedDate   time.Time     `json:"created_date"`
-	LaunchDate    time.Time     `json:"launch_date"`
-	SendByDate    time.Time     `json:"send_by_date"`
-	CompletedDate time.Time     `json:"completed_date"`
-	Status        string        `json:"status"`
-	Name          string        `json:"name"`
-	Stats         CampaignStats `json:"stats" gorm:"-"`
+	Id            int64     `json:"id"`
+	CreatedDate   time.Time `json:"created_date"`
+	LaunchDate    time.Time `json:"launch_date"`
+	SendByDate    time.Time `json:"send_by_date"`
+	CompletedDate time.Time `json:"completed_date"`
+	Status        string    `json:"status"`
+	Name          string    `json:"name"`
+	// ScrubOnComplete, ScrubbedDate and AutoCompleteAfterDays mirror the
+	// campaign's fields so that lists can show them.
+	ScrubOnComplete       bool          `json:"scrub_on_complete"`
+	ScrubbedDate          *time.Time    `json:"scrubbed_date"`
+	AutoCompleteAfterDays int           `json:"auto_complete_after_days"`
+	Stats                 CampaignStats `json:"stats" gorm:"-"`
 }
 
 // CampaignStats is a struct representing the statistics for a single campaign
@@ -394,7 +417,7 @@ func GetCampaignSummaries(oid int64) (CampaignSummaries, error) {
 	cs := []CampaignSummary{}
 	// Get the basic campaign information
 	query := db.Table("campaigns").Where("organization_id = ?", oid)
-	query = query.Select("id, name, created_date, launch_date, send_by_date, completed_date, status")
+	query = query.Select(campaignSummaryColumns)
 	err := query.Scan(&cs).Error
 	if err != nil {
 		log.Error(err)
@@ -413,11 +436,14 @@ func GetCampaignSummaries(oid int64) (CampaignSummaries, error) {
 	return overview, nil
 }
 
+const campaignSummaryColumns = "id, name, created_date, launch_date, send_by_date, completed_date, status, " +
+	"scrub_on_complete, scrubbed_date, auto_complete_after_days"
+
 // GetCampaignSummary gets the summary object for a campaign specified by the campaign ID
 func GetCampaignSummary(id int64, oid int64) (CampaignSummary, error) {
 	cs := CampaignSummary{}
 	query := db.Table("campaigns").Where("organization_id = ? AND id = ?", oid, id)
-	query = query.Select("id, name, created_date, launch_date, send_by_date, completed_date, status")
+	query = query.Select(campaignSummaryColumns)
 	// Take, not Scan: Scan reports no error when there is no such row,
 	// and a campaign of another organization must come back as not found.
 	err := query.Take(&cs).Error
@@ -554,6 +580,11 @@ func PostCampaign(c *Campaign, uid int64) error {
 	oid := c.OrganizationId
 	c.CreatedDate = time.Now().UTC()
 	c.CompletedDate = time.Time{}
+	// A new campaign is never anonymized yet, whatever the request says.
+	c.ScrubbedDate = nil
+	if c.AutoCompleteAfterDays < 0 {
+		c.AutoCompleteAfterDays = 0
+	}
 	c.Status = CampaignQueued
 	if c.LaunchDate.IsZero() {
 		c.LaunchDate = c.CreatedDate
@@ -761,6 +792,168 @@ func CompleteCampaign(id int64, oid int64) error {
 		Select([]string{"completed_date", "status"}).UpdateColumns(&c).Error
 	if err != nil {
 		log.Error(err)
+		return err
 	}
-	return err
+	// An anonymous campaign loses its personal data now that it is over.
+	if c.ScrubOnComplete {
+		if err := ScrubCampaign(id, oid); err != nil {
+			log.Error(err)
+			return err
+		}
+	}
+	return nil
+}
+
+// GetCampaignsToAutoComplete returns the campaigns of every organization
+// that opted into automatic completion, are not complete yet and whose
+// waiting period has passed at t. The period starts at the send-by date,
+// or at the launch date when there is none, so that opens, clicks and
+// reports that arrive after the last email still count. Ported from
+// Gophish-NG.
+//
+// It is not scoped to an organization: it serves the worker, which
+// completes each campaign inside the campaign's own organization.
+func GetCampaignsToAutoComplete(t time.Time) ([]Campaign, error) {
+	cs := []Campaign{}
+	// The deadline is computed in Go: date arithmetic differs between
+	// SQLite and MySQL.
+	err := db.Where("status <> ?", CampaignComplete).
+		Where("auto_complete_after_days > 0").Find(&cs).Error
+	if err != nil {
+		log.Error(err)
+		return nil, err
+	}
+	due := make([]Campaign, 0, len(cs))
+	for _, c := range cs {
+		ref := c.SendByDate
+		if ref.IsZero() {
+			ref = c.LaunchDate
+		}
+		if ref.IsZero() {
+			continue
+		}
+		if t.After(ref.AddDate(0, 0, c.AutoCompleteAfterDays)) {
+			due = append(due, c)
+		}
+	}
+	return due, nil
+}
+
+// ErrCampaignNotComplete is returned when a campaign that is still running
+// is to be anonymized.
+var ErrCampaignNotComplete = errors.New("Only a completed campaign can be anonymized")
+
+// anonymizedName is what the name column of an anonymized result shows.
+const anonymizedName = "Anonymized"
+
+// anonymizedEmail is the pseudonym that replaces a recipient's address. It
+// is derived from the result's RId, a random token that says nothing about
+// the person, so every recipient keeps a timeline of their own.
+func anonymizedEmail(rid string) string {
+	if rid == "" {
+		return "anonymized"
+	}
+	return "anonymized-" + rid
+}
+
+// ScrubCampaign permanently removes the personal data of a completed
+// campaign of the organization oid: names, email addresses, IP addresses,
+// locations, submitted form data and browser details. What stays is what
+// the statistics need: each result's status, dates, reported flag and
+// position (the department), under a pseudonym. It cannot be undone and is
+// safe to call twice. Ported from Gophish-NG, which also blanks the
+// position; HookLine keeps it for the per-department figures.
+func ScrubCampaign(id int64, oid int64) error {
+	c := Campaign{}
+	err := db.Where("id = ? AND organization_id = ?", id, oid).First(&c).Error
+	if err != nil {
+		log.Errorf("%s: campaign not found", err)
+		return err
+	}
+	if c.Anonymized() {
+		return nil
+	}
+	if c.Status != CampaignComplete {
+		return ErrCampaignNotComplete
+	}
+	results := []Result{}
+	if err := db.Where("campaign_id = ?", id).Find(&results).Error; err != nil {
+		log.Error(err)
+		return err
+	}
+	pseudonyms := make(map[string]string, len(results))
+	for _, r := range results {
+		pseudonyms[r.Email] = anonymizedEmail(r.RId)
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		for _, r := range results {
+			err := tx.Model(&Result{}).Where("id = ?", r.Id).
+				Updates(map[string]interface{}{
+					"email":      pseudonyms[r.Email],
+					"first_name": anonymizedName,
+					"last_name":  "",
+					"ip":         "",
+					"latitude":   0,
+					"longitude":  0,
+				}).Error
+			if err != nil {
+				return err
+			}
+		}
+		events := []Event{}
+		if err := tx.Where("campaign_id = ?", id).Find(&events).Error; err != nil {
+			return err
+		}
+		for i := range events {
+			e := &events[i]
+			if e.Email != "" {
+				if p, ok := pseudonyms[e.Email]; ok {
+					e.Email = p
+				} else {
+					// No result for this address: still not left behind.
+					e.Email = anonymizedEmail("")
+				}
+			}
+			e.Details = scrubEventDetails(e.Details, pseudonyms)
+			// Save, not Updates: the hooks encrypt the details again.
+			if err := tx.Save(e).Error; err != nil {
+				return err
+			}
+		}
+		// Emails that were never sent would still carry the address.
+		if err := tx.Where("campaign_id = ?", id).Delete(&MailLog{}).Error; err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		return tx.Model(&Campaign{}).Where("id = ?", id).Update("scrubbed_date", now).Error
+	})
+}
+
+// scrubEventDetails removes what identifies a person from the details of
+// an event: the submitted form data, the browser (address and user agent)
+// and any recipient address quoted in an error message.
+func scrubEventDetails(details string, pseudonyms map[string]string) string {
+	if details == "" {
+		return details
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal([]byte(details), &m); err != nil {
+		// Not a JSON object, so nothing that is known to be harmless.
+		return ""
+	}
+	delete(m, "payload")
+	delete(m, "browser")
+	if msg, ok := m["error"].(string); ok {
+		for email, pseudonym := range pseudonyms {
+			if email != "" {
+				msg = strings.ReplaceAll(msg, email, pseudonym)
+			}
+		}
+		m["error"] = msg
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return ""
+	}
+	return string(out)
 }

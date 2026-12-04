@@ -467,3 +467,29 @@ func BenchmarkMailLogGenerate10000(b *testing.B) {
 	}
 	tearDownBenchmark(b)
 }
+
+func (s *ModelsSuite) TestMailLogUsesSendRateAndCC(ch *check.C) {
+	campaign := s.createCampaignDependencies(ch)
+	campaign.SMTP.SendRate = 3
+	campaign.SMTP.CC = "audit@example.com, security@example.com"
+	ch.Assert(PutSMTP(&campaign.SMTP), check.Equals, nil)
+	ch.Assert(PostCampaign(&campaign, campaign.UserId), check.Equals, nil)
+
+	result := campaign.Results[0]
+	m := &MailLog{}
+	ch.Assert(db.Where("r_id=? AND campaign_id=?", result.RId, campaign.Id).First(m).Error, check.Equals, nil)
+	ch.Assert(m.GetSendRate(), check.Equals, 3)
+
+	msg := gomail.NewMessage()
+	ch.Assert(m.Generate(msg), check.Equals, nil)
+	ch.Assert(msg.GetHeader("Cc"), check.DeepEquals, []string{"audit@example.com", "security@example.com"})
+	ch.Assert(len(msg.GetHeader("To")), check.Equals, 1)
+}
+
+func (s *ModelsSuite) TestMailLogWithoutCC(ch *check.C) {
+	campaign := s.createCampaign(ch)
+	got := s.emailFromFirstMailLog(campaign, ch)
+	ch.Assert(len(got.Cc), check.Equals, 0)
+	m := &MailLog{CampaignId: campaign.Id}
+	ch.Assert(m.GetSendRate(), check.Equals, 0)
+}

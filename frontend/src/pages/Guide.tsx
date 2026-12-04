@@ -20,6 +20,10 @@ const updates: { version: string; items: string[] }[] = [
     items: [
       'New Auditor role: a read-only login for an organization, for example for a customer, a works council or a data protection officer.',
       'Names of emails, landing pages, sending profiles and recipient groups are unique within an organization. Existing duplicates were renamed by appending their number, e.g. “Payroll (17)”.',
+      'Anonymous campaigns: tick “Anonymous campaign” when creating one, and its names, addresses, IP addresses and submitted data are deleted for good once it is completed. The figures, also per department, stay. A completed campaign can be anonymized afterwards from its page.',
+      'A campaign can complete itself a set number of days after its last email was due.',
+      'Sending profiles have a send rate (emails per second) and a CC field.',
+      'The reporting mailbox can sign in with OAuth2 at Microsoft 365 and Google, shows failed logins, and counts reported emails that belong to no campaign.',
       'Optional audit log on the server: sign-ins, changes to users and organizations, campaign launches and deletions, exports and a Super Admin entering an organization are written to a file, each with the organization concerned.',
     ],
   },
@@ -57,7 +61,7 @@ export default function Guide() {
             <li>
               <strong>Sending profile.</strong> Under <Link to="/settings">Settings → Sending profiles</Link>, enter the
               SMTP server and the sender address. Use <em>Send test</em> to check that mail really leaves the server
-              before you rely on it.
+              before you rely on it. If the server limits how fast it accepts mail, set a <em>send rate</em>.
             </li>
             <li>
               <strong>Recipients.</strong> Under <Link to="/recipients">Recipients</Link>, create a group and add people
@@ -99,7 +103,25 @@ export default function Guide() {
           </p>
           <p>
             To count reports, set up the <Link to="/settings?tab=mailbox">reporting mailbox</Link>: employees forward
-            suspicious mail to it, and HookLine marks the matching recipient as having reported.
+            suspicious mail to it, and HookLine marks the matching recipient as having reported. Microsoft 365 and
+            Google no longer accept a password for IMAP; choose <em>OAuth2</em> as sign-in, enter the client ID and
+            secret of an app registration and use <em>Save and connect account</em>. This needs an encryption key on
+            the server, and the server must reach the provider on the internet. If the login keeps failing, the page
+            says so and HookLine retries less and less often, at most every 30 minutes.
+          </p>
+          <p>
+            <strong>Completing.</strong> <em>Complete campaign</em> on the campaign page ends it: unsent emails are
+            discarded and the links stop working. With <em>Complete automatically after</em> set when creating the
+            campaign, HookLine does this itself that many days after the last email was due.
+          </p>
+          <p>
+            <strong>Anonymous campaigns.</strong> If you only need figures, tick <em>Anonymous campaign</em>. When the
+            campaign is completed, the names, email addresses, IP addresses, locations and submitted data of its
+            recipients are deleted and cannot be restored; recipients remain as numbered pseudonyms with their status
+            and position, so the funnel and the department breakdown stay complete. <em>Anonymize</em> does the same
+            later for any completed campaign. Two things to keep in mind: in a very small department a result may
+            still point to a person, and the recipient groups themselves are not touched. In the training plan,
+            anonymized campaigns count in the totals and department figures, not per person.
           </p>
         </DocSection>
 

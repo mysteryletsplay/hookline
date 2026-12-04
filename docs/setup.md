@@ -188,6 +188,45 @@ without the log you asked for.
 Behind the bundled nginx the `source_ip` is taken from the forwarded
 client address; without a reverse proxy it is the connecting address.
 
+## IMAP with OAuth2 (Microsoft 365, Google)
+
+Microsoft 365 and Google no longer accept a password for IMAP. The
+reporting mailbox (*Settings → Reporting mailbox*) can sign in with OAuth2
+instead. Requirements:
+
+- `HOOKLINE_ENCRYPTION_KEY` is set (see *Encryption at rest*). The client
+  secret and the tokens are only ever stored encrypted; without a key the
+  settings are refused.
+- The dashboard is reached over HTTPS under a fixed name. The redirect URI
+  to register with the provider is
+  `https://<DOMAIN>/api/imap/oauth/callback`; the settings page shows it.
+- The **HookLine server** reaches the provider: `login.microsoftonline.com`
+  (Microsoft) or `accounts.google.com` and `oauth2.googleapis.com`
+  (Google), plus the IMAP server (`outlook.office365.com:993`,
+  `imap.gmail.com:993`). `HTTPS_PROXY` is honoured for the token requests,
+  not for IMAP. An instance without internet access cannot use OAuth2; use
+  a mailbox with password sign-in there.
+
+**Microsoft 365** — in Entra ID, *App registrations → New registration*:
+platform *Web* with the redirect URI above; under *API permissions* add the
+delegated permission `IMAP.AccessAsUser.All` (Office 365 Exchange Online)
+and `offline_access`; create a client secret. Enter the directory (tenant)
+ID, the application (client) ID and the secret in HookLine. IMAP must be
+enabled for the mailbox.
+
+**Google** — in the Google Cloud console create an OAuth client of type
+*Web application* with the redirect URI above; the consent screen needs the
+scope `https://mail.google.com/`. Enter the client ID and secret in
+HookLine.
+
+Then choose *Save and connect account* and sign in **as the mailbox**. The
+provider sends the browser back to the settings page; from then on HookLine
+renews the access token by itself. *Disconnect* deletes the stored tokens.
+Changing the provider, tenant, client or mailbox address also discards
+them, and the account has to be connected again. When a client secret
+expires (Microsoft: after at most two years), enter the new one and
+connect again.
+
 ## Backups
 
 - Database volume: `hookline-db`

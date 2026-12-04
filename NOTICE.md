@@ -68,5 +68,16 @@ Ported parts (this list grows with each upgrade phase):
 - Unique names for templates, pages, sending profiles and groups, with a
   migration that renames existing duplicates. Gophish-NG makes them unique
   per user, HookLine per organization.
+- Anonymous campaigns (`scrub_on_complete`, `scrubbed_date`) and automatic
+  completion (`auto_complete_after_days`). HookLine keeps the position for
+  its per-department statistics, also removes submitted form data from the
+  encrypted event details, and leaves anonymized campaigns out of the
+  per-person analytics.
+- Sending profiles: send rate (`send_rate`) and CC (`cc`).
+- Reporting mailbox: OAuth2 sign-in for Microsoft 365 and Google (XOAUTH2
+  client, token refresh), login error counter with back-off, counter for
+  reports outside of campaigns. HookLine stores secret and tokens with
+  `internal/crypto` only, keeps the sign-in state on the server and has no
+  custom provider.
 - CI layout: separate `gofmt`, `golangci-lint` and `govulncheck` jobs, and
   the `errcheck` exclusions in `.golangci.yml`.
