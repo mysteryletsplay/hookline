@@ -5,6 +5,7 @@ import { Code, DocLayout, DocSection, ExternalDoc } from '../components/docs'
 const toc = [
   { id: 'first-campaign', label: 'Your first campaign' },
   { id: 'results', label: 'Reading the results' },
+  { id: 'attachments', label: 'Attachments' },
   { id: 'tags', label: 'Tags and content packs' },
   { id: 'training', label: 'Risk and training plan' },
   { id: 'roles', label: 'Roles and organizations' },
@@ -32,6 +33,7 @@ const updates: { version: string; items: string[] }[] = [
       'Tags: label emails, landing pages, sending profiles, recipient groups and campaigns, and filter every list by them. Tags belong to the organization; rename, colour or delete them under Settings → Tags.',
       'Content packs: export emails and landing pages, your own or from the built-in library, as one JSON file and import it into another organization or another HookLine. A name that is already taken gets a number, e.g. “Payroll (2)”.',
       'NIST Phish Scale: rate on the campaign page how hard its email is to recognise. The dashboard shows the difficulty next to the click, submit and report rates of all campaigns, and the PDF and Excel reports contain both.',
+      'Attachments: add a file to an email in the editor. Excel, Word and PowerPoint files without macros, PDFs, images and text are accepted; macros, programs and active content are refused. A picture in an Office file linked to …/track/attachment reports who opened the file, shown as “Attachment opened” in the campaign, the reports and the training plan.',
       'Optional audit log on the server: sign-ins, changes to users and organizations, campaign launches and deletions, exports and a Super Admin entering an organization are written to a file, each with the organization concerned.',
     ],
   },
@@ -144,6 +146,38 @@ export default function Guide() {
           </p>
         </DocSection>
 
+        <DocSection id="attachments" title="Attachments">
+          <p>
+            An email can carry files. In the email editor, <em>Add file</em> under <em>Attachments</em> uploads one;
+            HookLine checks it straight away and says why if it refuses it. Accepted are Excel, Word and PowerPoint
+            files without macros (.xlsx, .docx, .pptx), PDFs, images (.png, .jpg, .gif) and text (.txt, .csv, .ics), up
+            to 10 MB each. Refused are files with macros (.xlsm, .docm and the like, but also an .xlsx that carries a
+            macro project), ActiveX controls, embedded objects, links to a document template elsewhere, PDFs with
+            scripts or embedded files, programs, scripts, archives and HTML files. A simulation needs none of them.
+          </p>
+          <p>
+            <strong>Seeing who opens the file.</strong> In Excel, Word or PowerPoint insert a picture that is linked,
+            not embedded: <em>Insert → Pictures → This device</em>, type the address into the file name field and
+            choose <em>Link to File</em> (or <em>Insert and Link</em>) from the arrow next to <em>Insert</em>. The
+            address is your campaign URL followed by <code>/track/attachment</code>, e.g.{' '}
+            <code>https://portal.example.com/track/attachment</code>; any address ending in{' '}
+            <code>/track/attachment</code> will do, since HookLine replaces it with each recipient&apos;s own address
+            when it sends. Make the picture small or place it out of sight. The editor shows <em>tracking picture
+            found</em> once the file has one. When the recipient opens the file, Office loads the picture, and the
+            campaign records <em>Attachment Opened</em>: a column in the recipient list, a figure in the funnel and
+            the reports, and a failure in the training plan, like a click.
+          </p>
+          <p>
+            <strong>What it can and cannot tell.</strong> Office loads linked pictures from an email attachment only
+            after the recipient leaves Protected View with <em>Enable Editing</em>, and company policies can block
+            external content altogether. A recorded open therefore means the file was opened and editing enabled; no
+            record does not mean the file stayed closed. Mail gateways that open attachments in a sandbox can cause
+            an open nobody made; check the time and the IP address in the timeline if one looks odd. PDFs, images and
+            text files cannot report an open. Opening the address without a recipient (e.g. while you build the file)
+            shows the picture and records nothing.
+          </p>
+        </DocSection>
+
         <DocSection id="tags" title="Tags and content packs">
           <p>
             <strong>Tags.</strong> Emails, landing pages, sending profiles, recipient groups and campaigns can carry
@@ -176,7 +210,7 @@ export default function Guide() {
               test again 30 days after the last failure.
             </li>
             <li>
-              <strong>Medium risk</strong> — clicked once: short refresher within 30 days, test again after 90.
+              <strong>Medium risk</strong> — clicked once or opened an attachment: short refresher within 30 days, test again after 90.
             </li>
             <li>
               <strong>Low risk</strong> — never clicked: next routine test 180 days after the last one.

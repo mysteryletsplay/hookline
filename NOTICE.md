@@ -10,12 +10,12 @@ The project was originally scoped as a fork of "Anglerphish" (itself described
 as a GoPhish fork adding AES-256-GCM field encryption and attachment-open
 tracking). That project's source could not be located as a public repository,
 so HookLine forks GoPhish directly and re-implements the described
-capabilities as original work on top of it — with one deliberate deviation:
-attachment-based open-detection (e.g. the Excel remote-template beaconing
-technique) was evaluated and rejected as unsafe for this platform. HookLine
-tracks opens/clicks/submissions via classical link-tracking instead (see
-README.md). The other capabilities (AES-256-GCM encryption at rest,
-multi-tenancy, and more) are implemented as described.
+capabilities as original work on top of it. Attachment-open tracking is
+implemented with a linked picture in an uploaded Office file that the
+phishing server answers per recipient; remote templates, macros and other
+active content are deliberately not supported and are refused on upload
+(see docs/usage.md, *Attachments*). The other capabilities (AES-256-GCM
+encryption at rest, multi-tenancy, and more) are implemented as described.
 
 ## What changed from upstream GoPhish (0.12.1)
 
