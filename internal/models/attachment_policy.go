@@ -18,14 +18,23 @@ import (
 // an attachment a third larger on the wire.
 const MaxAttachmentSize = 10 << 20
 
-// attachmentKinds are the file types an attachment may have. Office files
-// with macros (.xlsm, .docm, …), programs, scripts, archives and HTML are
-// not on the list: a simulation needs none of them, and an email from
-// HookLine must not carry anything that could do harm once opened.
+// attachmentKinds are the file types an attachment may have, mapped to how
+// they are checked. "office" is a macro-free Office file (.xlsx, .docx,
+// .pptx); "office-macro" is a macro-enabled one (.xlsm, .docm, …), which
+// may carry a VBA macro project. The old binary Office formats
+// (.xls/.doc/.ppt), programs, scripts, archives and HTML are not on the
+// list: they cannot be inspected in a useful way, and a simulation does
+// not need them.
 var attachmentKinds = map[string]string{
 	".xlsx": "office",
 	".docx": "office",
 	".pptx": "office",
+	".xlsm": "office-macro",
+	".docm": "office-macro",
+	".pptm": "office-macro",
+	".xltm": "office-macro",
+	".dotm": "office-macro",
+	".potm": "office-macro",
 	".pdf":  "pdf",
 	".png":  "image",
 	".jpg":  "image",
@@ -39,15 +48,20 @@ var attachmentKinds = map[string]string{
 // AllowedAttachmentExtensions lists the accepted extensions, for messages
 // and the dashboard.
 func AllowedAttachmentExtensions() []string {
-	return []string{".xlsx", ".docx", ".pptx", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".txt", ".csv", ".ics"}
+	return []string{
+		".xlsx", ".docx", ".pptx",
+		".xlsm", ".docm", ".pptm", ".xltm", ".dotm", ".potm",
+		".pdf", ".png", ".jpg", ".jpeg", ".gif", ".txt", ".csv", ".ics",
+	}
 }
 
-// macroExtensions are named in the error, since they are the obvious
-// thing to try.
-var macroExtensions = map[string]bool{
-	".xlsm": true, ".xltm": true, ".xlsb": true, ".xlam": true, ".xls": true,
-	".docm": true, ".dotm": true, ".doc": true,
-	".pptm": true, ".potm": true, ".ppsm": true, ".ppam": true, ".ppt": true,
+// legacyOfficeExtensions are the old binary Office formats. They are
+// refused because they cannot be inspected for macros or active content
+// the way the XML-based formats can, and many mail gateways block them.
+var legacyOfficeExtensions = map[string]bool{
+	".xls": true, ".xlsb": true, ".xlam": true, ".xla": true, ".xlt": true,
+	".doc": true, ".dot": true,
+	".ppt": true, ".pot": true, ".pps": true, ".ppam": true, ".ppsm": true,
 }
 
 // ErrAttachmentNotAllowed is the error for any attachment the policy
@@ -66,17 +80,20 @@ type AttachmentInfo struct {
 	Allowed bool   `json:"allowed"`
 	// Message says why the file is refused; empty when it is allowed.
 	Message string `json:"message,omitempty"`
-	// Tracking reports whether the file contains a picture linked to the
-	// attachment tracking address (or the {{.AttachmentTrackingURL}}
-	// variable), so that opening it can be recorded.
+	// Tracking reports whether the file contains a picture or a text
+	// linked to the attachment tracking address (or the
+	// {{.AttachmentTrackingURL}} variable), so that opening it can be
+	// recorded.
 	Tracking bool `json:"tracking"`
-	// TrackingPossible is true for Office files, the only allowed type
-	// that loads a linked picture from the network.
+	// TrackingPossible is true for Office files, the only allowed type that
+	// loads a linked picture from the network or can run a macro.
 	TrackingPossible bool `json:"tracking_possible"`
+	// Macros is true when the file carries a VBA macro project.
+	Macros bool `json:"macros"`
 }
 
 // InspectAttachment checks an attachment against the policy and looks for
-// the tracking picture.
+// the tracking address.
 func InspectAttachment(a Attachment) AttachmentInfo {
 	info := AttachmentInfo{Name: a.Name}
 	data, err := base64.StdEncoding.DecodeString(a.Content)
@@ -91,8 +108,10 @@ func InspectAttachment(a Attachment) AttachmentInfo {
 	}
 	info.Allowed = true
 	kind := attachmentKinds[strings.ToLower(filepath.Ext(a.Name))]
-	info.TrackingPossible = kind == "office"
-	info.Tracking = info.TrackingPossible && containsAttachmentTracking(kind, data)
+	isOffice := kind == "office" || kind == "office-macro"
+	info.TrackingPossible = isOffice
+	info.Tracking = isOffice && containsAttachmentTracking(kind, data)
+	info.Macros = kind == "office-macro" && officeHasMacros(data)
 	return info
 }
 
@@ -105,8 +124,8 @@ func checkAttachment(name string, data []byte) error {
 		return attachmentError("the file name must not contain a path")
 	}
 	ext := strings.ToLower(filepath.Ext(name))
-	if macroExtensions[ext] {
-		return attachmentError("%s files can contain macros and cannot be sent. Save the file as .xlsx, .docx or .pptx", ext)
+	if legacyOfficeExtensions[ext] {
+		return attachmentError("the old %s format cannot be sent. Save the file as .xlsx, .xlsm, .docx, .docm, .pptx or .pptm", ext)
 	}
 	kind, ok := attachmentKinds[ext]
 	if !ok {
@@ -120,7 +139,9 @@ func checkAttachment(name string, data []byte) error {
 	}
 	switch kind {
 	case "office":
-		return checkOfficeFile(ext, data)
+		return checkOfficeFile(ext, data, false)
+	case "office-macro":
+		return checkOfficeFile(ext, data, true)
 	case "pdf":
 		return checkPDF(data)
 	case "image":
@@ -135,13 +156,38 @@ func checkAttachment(name string, data []byte) error {
 
 // externalTemplate finds a relationship that loads a document template from
 // elsewhere ("remote template"): it can bring in macros the file itself
-// does not contain.
+// does not contain, from an address HookLine cannot inspect and cannot
+// personalise per recipient.
 var externalTemplate = regexp.MustCompile(`(?i)relationships/attachedTemplate"[^>]*TargetMode="External"|TargetMode="External"[^>]*relationships/attachedTemplate"`)
 
-// checkOfficeFile refuses Office files that carry or fetch active content,
-// whatever their extension says: a macro project, ActiveX controls,
-// embedded OLE objects (which can package a program) and remote templates.
-func checkOfficeFile(ext string, data []byte) error {
+// isMacroPart reports whether a file inside an Office archive is part of a
+// VBA macro project.
+func isMacroPart(lowerName string) bool {
+	return strings.HasSuffix(lowerName, "vbaproject.bin") || strings.Contains(lowerName, "vbadata")
+}
+
+// officeHasMacros reports whether an Office archive carries a VBA macro
+// project.
+func officeHasMacros(data []byte) bool {
+	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return false
+	}
+	for _, f := range z.File {
+		if isMacroPart(strings.ToLower(f.Name)) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkOfficeFile inspects an Office file. Macros are refused unless
+// allowMacros is set (the macro-enabled formats .xlsm, .docm, …). Whatever
+// the format, a file that loads a template from another address is always
+// refused: HookLine can neither review nor personalise what that address
+// serves. A macro-free format that nonetheless carries a macro project is
+// refused as well, since the extension does not match the content.
+func checkOfficeFile(ext string, data []byte, allowMacros bool) error {
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return attachmentError("the file is not a valid %s file", ext)
@@ -149,20 +195,26 @@ func checkOfficeFile(ext string, data []byte) error {
 	for _, f := range z.File {
 		lower := strings.ToLower(f.Name)
 		switch {
-		case strings.HasSuffix(lower, "vbaproject.bin") || strings.Contains(lower, "vbadata"):
-			return attachmentError("the file contains macros. Save it as a file without macros")
+		case isMacroPart(lower):
+			if !allowMacros {
+				return attachmentError("the file contains macros. Save it as a file without macros, or use a macro format (.xlsm, .docm, .pptm)")
+			}
 		case strings.Contains(lower, "/activex/"):
-			return attachmentError("the file contains ActiveX controls")
+			if !allowMacros {
+				return attachmentError("the file contains ActiveX controls")
+			}
 		case strings.Contains(lower, "/embeddings/") && strings.HasSuffix(lower, ".bin"):
-			return attachmentError("the file contains an embedded object (OLE). Remove it")
+			if !allowMacros {
+				return attachmentError("the file contains an embedded object (OLE). Remove it")
+			}
 		}
 		if lower == "[content_types].xml" || strings.HasSuffix(lower, ".rels") {
 			content, err := readZipFile(f)
 			if err != nil {
 				return attachmentError("the file is not a valid %s file", ext)
 			}
-			if lower == "[content_types].xml" && bytes.Contains(bytes.ToLower(content), []byte("macroenabled")) {
-				return attachmentError("the file is macro-enabled. Save it as a file without macros")
+			if !allowMacros && lower == "[content_types].xml" && bytes.Contains(bytes.ToLower(content), []byte("macroenabled")) {
+				return attachmentError("the file is macro-enabled. Save it as a file without macros, or use a macro format (.xlsm, .docm, .pptm)")
 			}
 			if externalTemplate.Match(content) {
 				return attachmentError("the file loads a template from another address. Remove the template link")
@@ -206,8 +258,11 @@ func checkImage(ext string, data []byte) error {
 // trackingVariable finds {{.AttachmentTrackingURL}}, also URL encoded.
 var trackingVariable = regexp.MustCompile(`(?i)(\{\{\s*\.AttachmentTrackingURL\s*\}\}|%7b%7b(\.|%2e)AttachmentTrackingURL%7d%7d)`)
 
-// containsAttachmentTracking reports whether the file links a picture to
-// the attachment tracking address.
+// containsAttachmentTracking reports whether the file links a picture or a
+// text to the attachment tracking address. For an Office file it looks in
+// the XML parts, where a linked picture, a cell, a defined name or a
+// document property holds the address; a macro reads it from there so that
+// each recipient gets their own.
 func containsAttachmentTracking(kind string, data []byte) bool {
 	has := func(text string) bool {
 		if trackingVariable.MatchString(text) {
@@ -220,7 +275,7 @@ func containsAttachmentTracking(kind string, data []byte) bool {
 		}
 		return false
 	}
-	if kind != "office" {
+	if kind != "office" && kind != "office-macro" {
 		return has(string(data))
 	}
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))

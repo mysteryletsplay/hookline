@@ -16,9 +16,9 @@ A modern, open-source **phishing simulation & security-awareness platform**. Hoo
 - Recharts-based campaign reporting dashboard (funnel, per-department stats, recipient drill-down, timeline)
 - Pre-built attack-scenario template library (payroll, IT reset, CEO fraud, parcel, QRishing, generic harvester)
 - Classical link-tracking (click/open/submit) for every template, including the payroll scenario
-- Attachments with **open tracking**: upload your own Excel, Word or PowerPoint file (no macros) with a picture
-  linked to `…/track/attachment`, and HookLine records who opened it. Files with macros, programs or active content
-  are refused. See [docs/usage.md](docs/usage.md#attachments)
+- Attachments with **open tracking**: upload your own Excel, Word or PowerPoint file — with or without macros — carrying
+  a linked picture or a macro that requests `…/track/attachment`, and HookLine records who opened it. The old binary
+  Office formats, programs and active content are refused. See [docs/usage.md](docs/usage.md#attachments)
 - Awareness module: "You were phished" landing pages + optional quiz + follow-up email
 - In-app Attack Playbook (operator guidance)
 - PDF + Excel report export

@@ -42,11 +42,32 @@ func TestAttachmentInspect(t *testing.T) {
 		t.Fatalf("unexpected inspection: %+v", info)
 	}
 
-	w = call(t, testCtx, http.MethodPost, "/api/attachments/inspect", testCtx.apiKey, models.Attachment{Name: "Gehaltsliste.xlsm", Content: linked})
+	// A macro-enabled file with a macro project is allowed and reported.
+	macro := zipBase64(t, map[string]string{
+		"xl/drawings/_rels/drawing1.xml.rels": `<Relationship Target="https://hookline.example.com/track/attachment" TargetMode="External"/>`,
+		"xl/vbaProject.bin":                   "\x00code",
+	})
+	w = call(t, testCtx, http.MethodPost, "/api/attachments/inspect", testCtx.apiKey, models.Attachment{Name: "Gehaltsliste.xlsm", Content: macro})
+	expectStatus(t, w, http.StatusOK)
+	decodeInto(t, w.Body.Bytes(), &info)
+	if !info.Allowed || !info.Macros || !info.Tracking {
+		t.Fatalf("a macro file was not accepted: %+v", info)
+	}
+
+	// The same macro project in a macro-free format is still refused.
+	w = call(t, testCtx, http.MethodPost, "/api/attachments/inspect", testCtx.apiKey, models.Attachment{Name: "Gehaltsliste.xlsx", Content: macro})
 	expectStatus(t, w, http.StatusOK)
 	decodeInto(t, w.Body.Bytes(), &info)
 	if info.Allowed || !strings.Contains(info.Message, "macros") {
-		t.Fatalf("a macro file was not refused: %+v", info)
+		t.Fatalf("a macro in a .xlsx was not refused: %+v", info)
+	}
+
+	// The old binary formats stay refused.
+	w = call(t, testCtx, http.MethodPost, "/api/attachments/inspect", testCtx.apiKey, models.Attachment{Name: "alt.doc", Content: "0M8R4KGxGuE="})
+	expectStatus(t, w, http.StatusOK)
+	decodeInto(t, w.Body.Bytes(), &info)
+	if info.Allowed || !strings.Contains(info.Message, ".doc") {
+		t.Fatalf("a .doc file was not refused: %+v", info)
 	}
 
 	// Only signed-in accounts that may change objects.
@@ -55,8 +76,9 @@ func TestAttachmentInspect(t *testing.T) {
 	expectStatus(t, call(t, testCtx, http.MethodPost, "/api/attachments/inspect", auditor.ApiKey, models.Attachment{Name: "a.txt", Content: "YQ=="}), http.StatusForbidden)
 }
 
-// A template with a macro file is refused, however it arrives.
-func TestTemplateRefusesMacroAttachment(t *testing.T) {
+// A macro belongs in a macro format: the same macro project is refused in
+// a .xlsx and accepted in a .xlsm.
+func TestTemplateAttachmentMacroPolicy(t *testing.T) {
 	testCtx := setupTest(t)
 	macro := zipBase64(t, map[string]string{"xl/vbaProject.bin": "\x00"})
 	tpl := models.Template{Name: "Macro", Subject: "x", Text: "x",
@@ -67,7 +89,8 @@ func TestTemplateRefusesMacroAttachment(t *testing.T) {
 		t.Fatalf("unexpected message: %s", w.Body.String())
 	}
 
-	tpl.Attachments[0].Content = zipBase64(t, map[string]string{"xl/workbook.xml": "<workbook/>"})
+	// A macro-enabled format carrying the same macro is accepted.
+	tpl.Attachments[0].Name = "Gehaltsliste.xlsm"
 	expectStatus(t, call(t, testCtx, http.MethodPost, "/api/templates/", testCtx.apiKey, tpl), http.StatusCreated)
 
 	pack := map[string]interface{}{"format_version": "1", "templates": []map[string]interface{}{{

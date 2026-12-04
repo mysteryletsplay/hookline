@@ -96,6 +96,24 @@ func (s *ModelsSuite) TestAttachmentTrackingVariableInWord(ch *check.C) {
 	ch.Assert(strings.Count(got, `INCLUDEPICTURE "http://phish.local/landing/track/attachment?lang=de&amp;rid=abc1234"`), check.Equals, 2)
 }
 
+// A macro file reads the per-recipient address from a plain XML part (a
+// defined name here); it is rewritten like any other, and the binary macro
+// project is copied through untouched.
+func (s *ModelsSuite) TestAttachmentTrackingInMacroWorkbook(ch *check.C) {
+	book := `<workbook><definedNames><definedName name="hlTrack">"https://x.example/track/attachment?rid=preview"</definedName></definedNames></workbook>`
+	a := Attachment{Name: "Gehalt.xlsm", Content: officeFile(ch, map[string]string{
+		"xl/workbook.xml":   book,
+		"xl/vbaProject.bin": "\x00macro-bytes https://x.example/track/attachment",
+	})}
+	r, err := a.ApplyTemplate(attachmentContext(ch))
+	ch.Assert(err, check.Equals, nil)
+	b, _ := io.ReadAll(r)
+	got := readPart(ch, bytes.NewReader(b), "xl/workbook.xml")
+	ch.Assert(strings.Contains(got, `"http://phish.local/landing/track/attachment?lang=de&amp;rid=abc1234"`), check.Equals, true)
+	// The compiled macro is binary; it is not an XML part, so it is left as is.
+	ch.Assert(readPart(ch, bytes.NewReader(b), "xl/vbaProject.bin"), check.Equals, "\x00macro-bytes https://x.example/track/attachment")
+}
+
 func (s *ModelsSuite) TestAttachmentTrackingURLInText(ch *check.C) {
 	a := Attachment{Name: "info.txt", Content: base64.StdEncoding.EncodeToString([]byte("Bild: https://x.example/track/attachment?rid=preview\n"))}
 	r, err := a.ApplyTemplate(attachmentContext(ch))

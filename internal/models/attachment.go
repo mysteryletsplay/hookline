@@ -67,11 +67,12 @@ func (a *Attachment) ApplyTemplate(ptx PhishingTemplateContext) (io.Reader, erro
 	// Decided to use the file extension rather than the content type, as there seems to be quite
 	//  a bit of variability with types. e.g sometimes a Word docx file would have:
 	//   "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-	fileExtension := filepath.Ext(a.Name)
+	fileExtension := strings.ToLower(filepath.Ext(a.Name))
+	officeKind := attachmentKinds[fileExtension]
 
-	switch fileExtension {
+	switch {
 
-	case ".docx", ".docm", ".pptx", ".xlsx", ".xlsm":
+	case officeKind == "office" || officeKind == "office-macro":
 		// Most modern office formats are xml based and can be unarchived.
 		// .docm and .xlsm files are comprised of xml, and a binary blob for the macro code
 
@@ -154,7 +155,7 @@ func (a *Attachment) ApplyTemplate(ptx PhishingTemplateContext) (io.Reader, erro
 		}
 		return bytes.NewReader(newZipArchive.Bytes()), nil
 
-	case ".txt", ".html", ".ics":
+	case fileExtension == ".txt" || fileExtension == ".csv" || fileExtension == ".html" || fileExtension == ".ics":
 		b, err := io.ReadAll(decodedAttachment)
 		if err != nil {
 			return nil, err

@@ -27,10 +27,11 @@
   one file.
 - **NIST Phish Scale**: difficulty rating per campaign, trend on the
   dashboard and in the PDF/Excel reports.
-- **Attachments**: upload files to an email in the editor; files with
-  macros, programs or active content are refused. A picture linked to
-  `…/track/attachment` in an Excel, Word or PowerPoint file records who
-  opened it ("Attachment Opened"). See *Attachments*.
+- **Attachments**: upload files to an email in the editor (Excel, Word and
+  PowerPoint with or without macros, PDF, images, text). A picture or macro
+  linked to `…/track/attachment` records who opened the file ("Attachment
+  Opened"). The old binary formats, programs and active content are
+  refused. See *Attachments*.
 - Under the hood: Go 1.26, `gorm.io/gorm`, `pressly/goose/v3`, updated
   dependencies, and CI jobs for `gofmt`, `golangci-lint` and
   `govulncheck`.
@@ -299,40 +300,72 @@ API (`attachments`: `name`, `type`, base64 `content`).
 | Type | Extensions | Refused when it contains |
 |------|------------|--------------------------|
 | Office without macros | `.xlsx` `.docx` `.pptx` | a macro project (`vbaProject.bin`), a macro-enabled content type, ActiveX controls, embedded OLE objects, a document template loaded from another address |
+| Office with macros | `.xlsm` `.docm` `.pptm` `.xltm` `.dotm` `.potm` | a document template loaded from another address |
 | PDF | `.pdf` | JavaScript, launch actions, embedded files, rich media |
 | Images | `.png` `.jpg` `.jpeg` `.gif` | content that is not an image of that type |
 | Text | `.txt` `.csv` `.ics` | anything that is not UTF-8 text |
 
-Everything else is refused: Office files with macros (`.xlsm`, `.docm`,
-`.pptm`, the old binary formats `.xls`/`.doc`/`.ppt`, …), programs,
-scripts, archives and HTML files. The limit is 10 MB per file. The checks
-run when a template is saved (API: `400` with the reason) and in the editor
-as soon as a file is added (`POST /api/attachments/inspect`). PDF checks
-look at the file as stored; content hidden in compressed streams is not
-found, so treat them as a safeguard, not a guarantee. Attachments saved
-before this version are not checked again when a campaign sends them.
+Macros are allowed in the macro-enabled formats (`.xlsm`, `.docm`,
+`.pptm` and their template variants), so a file whose macro reports the
+open (see below) can be sent. A macro in a macro-free format (a `.xlsx`
+that carries a `vbaProject.bin`, for instance) is still refused, because
+the extension does not match the content. Whatever the format, a file that
+loads a template from another address is refused: HookLine can neither
+review nor personalise what that address serves.
+
+Everything else is refused: the old binary Office formats
+(`.xls`/`.doc`/`.ppt`, `.xlsb`, …), programs, scripts, archives and HTML
+files. The limit is 10 MB per file. The checks run when a template is
+saved (API: `400` with the reason) and in the editor as soon as a file is
+added (`POST /api/attachments/inspect`). PDF checks look at the file as
+stored; content hidden in compressed streams is not found, so treat them as
+a safeguard, not a guarantee. Macros are not read: once a macro format is
+allowed, the macro can do anything, so send only files you built or
+reviewed yourself. Attachments saved before this version are not checked
+again when a campaign sends them.
 
 ### Recording who opens an attachment
 
 The phishing server answers `<campaign URL>/track/attachment?rid=<id>`
 with a 1×1 picture and records the event **Attachment Opened** for that
-recipient. To use it, link a picture in an Excel, Word or PowerPoint file
-to that address:
+recipient. Put that address into the file in one of two ways.
+
+**A linked picture** (any Office format, no macros needed):
 
 1. Insert → Pictures → This device; type the address, e.g.
    `https://portal.example.com/track/attachment`, into the file name field.
 2. Choose **Link to File** (or **Insert and Link**) from the arrow next to
    *Insert*, so the picture is loaded from the address instead of embedded.
-3. Make the picture tiny or move it out of sight, save as `.xlsx`, `.docx`
-   or `.pptx` and upload the file.
+3. Make the picture tiny or move it out of sight, save and upload the file.
+
+**A macro** (a macro-enabled format, `.xlsm`/`.docm`/`.pptm`): a macro that
+runs on open and requests the address is more reliable than a picture,
+because it does not depend on the picture being shown. Store the address in
+a plain part of the file — a cell, a defined name or a document property —
+and let the macro read it from there, **not** hardcoded in the macro code:
+HookLine personalises and detects the address only where it sits in the
+file's XML, and the compiled macro is a binary blob it does not touch. For
+example, put `{{.AttachmentTrackingURL}}` (or any `…/track/attachment`
+address) into a hidden cell `Z1`, then:
+
+```vba
+Private Sub Workbook_Open()
+    Dim url As String, http As Object
+    url = ThisWorkbook.Sheets(1).Range("Z1").Value
+    Set http = CreateObject("MSXML2.XMLHTTP")
+    http.Open "GET", url, False
+    http.Send
+End Sub
+```
 
 When the campaign sends, HookLine replaces every address in the file's XML
 parts whose path ends in `/track/attachment` — whatever host or query it
 has — with the recipient's own address. The variable
 `{{.AttachmentTrackingURL}}` (also URL-encoded) works too, in Office files
-and in `.txt`/`.csv`/`.ics` attachments. The editor says *tracking picture
-found* when the file has one. Opening the address without `rid` shows the
-picture and records nothing, so building and testing the file is safe.
+and in `.txt`/`.csv`/`.ics` attachments. The editor says *tracking address
+found* when the file has one, and *contains macros* for a macro file.
+Opening the address without `rid` shows the picture and records nothing, so
+building and testing the file is safe.
 
 An opened attachment is shown beside the funnel like *reported*: the
 result also moves to *Email Opened* if it was only *sent*; a click or a
@@ -342,15 +375,18 @@ organization analytics (`attachment_opened`, `attachment_only`) carry it.
 In the training plan an opened attachment counts as a failure, like a
 click: medium risk at least, and it raises the department's failure rate.
 
-**Limits.** Office loads external pictures from an email attachment only
-after the recipient leaves Protected View (**Enable Editing**), and group
-policies or a Trust Center setting can block external content entirely. A
-recorded open therefore means "opened and editing enabled"; no record does
-not prove the file stayed closed. Mail gateways that detonate attachments
-in a sandbox can produce opens nobody made — compare time and IP in the
-timeline. PDFs, images and text files do not load the picture. HookLine
-cannot check the behaviour of every Office version and policy; test the
-file with your own client setup before a campaign.
+**Limits.** Office loads external pictures and runs macros from an email
+attachment only after the recipient leaves Protected View (**Enable
+Editing**); a macro also needs macros to be enabled, which many
+organisations switch off for files from the internet. Group policies or a
+Trust Center setting can block external content or macros entirely. A
+recorded open therefore means "opened, editing enabled, and — for a macro —
+macros allowed"; no record does not prove the file stayed closed. Mail
+gateways that detonate attachments in a sandbox can produce opens nobody
+made — compare time and IP in the timeline. PDFs, images and text files do
+not load the picture or run a macro. HookLine cannot check the behaviour of
+every Office version and policy; test the file with your own client setup
+before a campaign.
 
 ## Reporting
 
